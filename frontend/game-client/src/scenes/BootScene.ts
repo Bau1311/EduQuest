@@ -14,8 +14,9 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    if (authState.isAuthenticated()) {
-      this.scene.start(SCENE_KEYS.PRELOAD);
+    const gameId = this.game.registry.get('gameId') as number | undefined;
+    if (authState.isAuthenticated() && typeof gameId === 'number') {
+      this.scene.start(SCENE_KEYS.PRELOAD, { gameId });
     }
   }
 }

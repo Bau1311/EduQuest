@@ -1,23 +1,23 @@
-import Phaser from 'phaser';
-import { gameConfig } from './config/gameConfig';
-import { SCENE_KEYS } from './scenes/BootScene';
+import { authState } from './auth/authState';
+import { phaserRuntime } from './runtime/PhaserRuntimeManager';
 import { mountLoginOverlay } from './ui/LoginOverlay';
 
-const game = new Phaser.Game(gameConfig);
 const overlayEl = document.getElementById('auth-overlay');
 
 if (overlayEl) {
   mountLoginOverlay(
     overlayEl,
     () => {
-      if (!game.scene.isActive(SCENE_KEYS.WORLD) && !game.scene.isActive(SCENE_KEYS.PRELOAD)) {
-        game.scene.start(SCENE_KEYS.PRELOAD);
-      }
+      // Game selection & launcher UI will be wired in Phase 5.5
     },
     () => {
-      game.scene.stop(SCENE_KEYS.HUD);
-      game.scene.stop(SCENE_KEYS.WORLD);
-      game.scene.stop(SCENE_KEYS.PRELOAD);
+      phaserRuntime.destroy();
     },
   );
 }
+
+window.addEventListener('beforeunload', () => {
+  phaserRuntime.destroy();
+});
+
+export { authState, phaserRuntime };

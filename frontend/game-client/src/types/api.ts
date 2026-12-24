@@ -1,5 +1,24 @@
 export type UserRole = 'student' | 'teacher' | 'admin';
 export type UserStatus = 'active' | 'inactive' | 'suspended';
+export type GameStatus = 'draft' | 'published' | 'archived';
+
+export type GameObjectType =
+  | 'door'
+  | 'chest'
+  | 'key'
+  | 'note'
+  | 'book'
+  | 'switch'
+  | 'npc'
+  | 'terminal'
+  | 'prop';
+
+export type ChallengeType =
+  | 'multiple_choice'
+  | 'text_answer'
+  | 'code_cipher'
+  | 'sequence_order'
+  | 'item_interaction';
 
 export interface AuthUser {
   id: number;
@@ -29,11 +48,65 @@ export interface ApiResponse<T> {
 }
 
 export interface ApiErrorBody {
-  code: string;
-  message: string;
+  code?: string;
+  message?: string;
   details?: Record<string, unknown>;
 }
 
 export interface ApiErrorResponse {
-  error: ApiErrorBody;
+  error?: ApiErrorBody;
+  message?: string;
+}
+
+export interface GameSummary {
+  id: number;
+  course_id: number;
+  title: string;
+  description: string | null;
+  status: GameStatus;
+  version: number;
+  published_at: string | null;
+}
+
+export interface RoomData {
+  id: number;
+  game_id: number;
+  name: string;
+  description: string | null;
+  sort_order: number;
+  layout: Record<string, unknown> | null;
+}
+
+export interface GameObjectData {
+  id: number;
+  room_id: number;
+  type: GameObjectType | string;
+  name: string;
+  x: number;
+  y: number;
+  sort_order: number;
+  config: Record<string, unknown> | null;
+}
+
+export interface ChallengeStudentData {
+  id: number;
+  room_id: number;
+  game_object_id: number | null;
+  type: ChallengeType | string;
+  title: string;
+  description: string | null;
+  public_config: Record<string, unknown>;
+  sort_order: number;
+  status: 'active' | 'inactive';
+}
+
+export interface LoadedRoomBundle {
+  room: RoomData;
+  objects: GameObjectData[];
+  challenges: ChallengeStudentData[];
+}
+
+export interface LoadedGameBundle {
+  game: GameSummary;
+  rooms: LoadedRoomBundle[];
 }

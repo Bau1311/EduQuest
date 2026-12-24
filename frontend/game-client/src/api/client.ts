@@ -9,6 +9,8 @@ import type {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000/api/v1';
 
+const DEFAULT_TIMEOUT_MS = 10000;
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -55,21 +57,38 @@ export class ApiClient {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new ApiClientError(408, 'REQUEST_TIMEOUT', 'The server request timed out.');
+      }
+      throw new ApiClientError(0, 'NETWORK_ERROR', 'Unable to reach the EduQuest server.');
+    }
+
+    clearTimeout(timeoutId);
 
     if (!response.ok) {
       let code = 'HTTP_ERROR';
       let message = `Request failed with status ${response.status}`;
 
       try {
-        const errorJson = (await response.json()) as Partial<ApiErrorResponse>;
+        const errorJson = (await response.json()) as ApiErrorResponse;
         if (errorJson.error) {
           code = errorJson.error.code ?? code;
           message = errorJson.error.message ?? message;
+        } else if (errorJson.message) {
+          message = errorJson.message;
         }
       } catch {
         // Ignore JSON parse errors on non-JSON error responses
