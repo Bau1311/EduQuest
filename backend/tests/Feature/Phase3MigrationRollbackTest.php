@@ -19,7 +19,7 @@ class Phase3MigrationRollbackTest extends TestCase
 
     public function test_all_phase_3_migrations_exist_and_roll_back_cleanly(): void
     {
-        $migrations = [
+        $phase3Migrations = [
             require database_path('migrations/2026_12_24_110000_create_courses_table.php'),
             require database_path('migrations/2026_12_24_110001_create_enrollments_table.php'),
             require database_path('migrations/2026_12_24_120000_create_games_table.php'),
@@ -28,13 +28,23 @@ class Phase3MigrationRollbackTest extends TestCase
             require database_path('migrations/2026_12_24_130002_create_challenges_table.php'),
         ];
 
+        $phase6Migrations = [
+            require database_path('migrations/2026_12_24_140000_create_game_sessions_table.php'),
+            require database_path('migrations/2026_12_24_140001_create_challenge_attempts_and_completions_tables.php'),
+            require database_path('migrations/2026_12_24_140002_create_score_and_reward_tables.php'),
+            require database_path('migrations/2026_12_24_140003_create_inventory_and_unlock_tables.php'),
+        ];
+
         $tables = ['courses', 'enrollments', 'games', 'rooms', 'game_objects', 'challenges'];
         foreach ($tables as $table) {
             $this->assertTrue(Schema::hasTable($table));
         }
 
-        // Rollback in reverse dependency order
-        foreach (array_reverse($migrations) as $migration) {
+        // Rollback Phase 6 dependents first, then Phase 3 in reverse dependency order
+        foreach (array_reverse($phase6Migrations) as $migration) {
+            $migration->down();
+        }
+        foreach (array_reverse($phase3Migrations) as $migration) {
             $migration->down();
         }
 
@@ -43,7 +53,10 @@ class Phase3MigrationRollbackTest extends TestCase
         }
 
         // Re-apply in forward dependency order
-        foreach ($migrations as $migration) {
+        foreach ($phase3Migrations as $migration) {
+            $migration->up();
+        }
+        foreach ($phase6Migrations as $migration) {
             $migration->up();
         }
 
