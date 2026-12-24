@@ -23,7 +23,31 @@ class MySqlCompatibilityTest extends TestCase
             $this->markTestSkipped('MYSQL_INTEGRATION_BLOCKED: '.$e->getMessage());
         }
 
-        $this->assertTrue(Schema::connection('mysql')->hasTable('game_sessions'));
-        $this->assertTrue(Schema::connection('mysql')->hasTable('score_transactions'));
+        $tables = [
+            'users',
+            'personal_access_tokens',
+            'courses',
+            'enrollments',
+            'games',
+            'rooms',
+            'game_objects',
+            'challenges',
+            'game_sessions',
+            'challenge_attempts',
+            'challenge_completions',
+            'score_transactions',
+            'reward_grants',
+            'session_inventory_items',
+            'session_unlocks',
+        ];
+
+        foreach ($tables as $table) {
+            $this->assertTrue(Schema::connection('mysql')->hasTable($table), "Missing MySQL table: {$table}");
+        }
+
+        $engine = DB::connection('mysql')
+            ->selectOne('SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', ['game_sessions']);
+
+        $this->assertSame('InnoDB', $engine?->ENGINE);
     }
 }
