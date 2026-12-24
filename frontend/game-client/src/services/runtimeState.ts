@@ -1,20 +1,21 @@
-import type { ChallengeStudentData, GameObjectData, LoadedGameBundle, LoadedRoomBundle } from '../types/api';
-
-export interface TemporaryInventoryItem {
-  id: string;
-  name: string;
-  sourceObjectId: number;
-  description: string;
-}
+import type {
+  ChallengeStudentData,
+  GameObjectData,
+  GameSessionData,
+  LoadedGameBundle,
+  LoadedRoomBundle,
+  SessionInventoryItemData,
+} from '../types/api';
 
 export interface RuntimeUiState {
   bundle: LoadedGameBundle | null;
+  session: GameSessionData | null;
   currentRoomIndex: number;
   isPaused: boolean;
   activeChallenge: ChallengeStudentData | null;
   activeObjectNotice: { title: string; message: string } | null;
   nearbyObject: GameObjectData | null;
-  inventory: TemporaryInventoryItem[];
+  inventory: SessionInventoryItemData[];
   selectedInventoryItemId: string | null;
   isInventoryOpen: boolean;
   errorMessage: string | null;
@@ -25,6 +26,7 @@ type StateListener = (state: RuntimeUiState) => void;
 class RuntimeStateService {
   private state: RuntimeUiState = {
     bundle: null,
+    session: null,
     currentRoomIndex: 0,
     isPaused: false,
     activeChallenge: null,
@@ -67,19 +69,29 @@ class RuntimeStateService {
     };
   }
 
-  setBundle(bundle: LoadedGameBundle | null): void {
+  setBundle(bundle: LoadedGameBundle | null, session: GameSessionData | null = null): void {
     this.state = {
       ...this.state,
       bundle,
+      session,
       currentRoomIndex: 0,
       isPaused: false,
       activeChallenge: null,
       activeObjectNotice: null,
       nearbyObject: null,
-      inventory: [],
+      inventory: session?.inventory_items ?? [],
       selectedInventoryItemId: null,
       isInventoryOpen: false,
       errorMessage: null,
+    };
+    this.notify();
+  }
+
+  setSession(session: GameSessionData): void {
+    this.state = {
+      ...this.state,
+      session,
+      inventory: session.inventory_items ?? [],
     };
     this.notify();
   }
@@ -126,29 +138,13 @@ class RuntimeStateService {
     this.notify();
   }
 
-  addTemporaryItem(item: TemporaryInventoryItem): void {
-    if (this.state.inventory.some((i) => i.id === item.id)) {
-      return;
-    }
-    this.state = {
-      ...this.state,
-      inventory: [...this.state.inventory, item],
-    };
-    this.notify();
-  }
-
-  selectInventoryItem(id: string | null): void {
-    this.state = { ...this.state, selectedInventoryItemId: id };
-    this.notify();
-  }
-
   setError(message: string | null): void {
     this.state = { ...this.state, errorMessage: message };
     this.notify();
   }
 
   reset(): void {
-    this.setBundle(null);
+    this.setBundle(null, null);
   }
 
   private notify(): void {

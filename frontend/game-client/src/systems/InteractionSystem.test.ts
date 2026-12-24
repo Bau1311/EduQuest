@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runtimeState } from '../services/runtimeState';
 import type { ChallengeStudentData, GameObjectData } from '../types/api';
 import { findNearestInteractable, triggerObjectInteraction } from './InteractionSystem';
@@ -24,9 +25,33 @@ const challenges: ChallengeStudentData[] = [
   },
 ];
 
-describe('Phase 5.3: InteractionSystem', () => {
+describe('Phase 6.6: InteractionSystem with authoritative session', () => {
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
-    runtimeState.reset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    runtimeState.setBundle(null, {
+      id: 10,
+      user_id: 1,
+      game_id: 1,
+      current_room_id: 1,
+      status: 'active',
+      total_score: 0,
+      total_xp: 0,
+      started_at: null,
+      expires_at: null,
+      completed_at: null,
+      completed_challenge_ids: [],
+      inventory_items: [],
+      unlocks: [],
+      rewards: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('selects nearest enabled object within range', () => {
@@ -37,21 +62,52 @@ describe('Phase 5.3: InteractionSystem', () => {
     expect(outOfRange).toBeNull();
   });
 
-  it('opens linked challenge and blocks interaction while paused or modal is open', () => {
-    triggerObjectInteraction(objects[1]!, challenges);
+  it('opens linked challenge, blocks when modal/paused, and collects key via authoritative API', async () => {
+    await triggerObjectInteraction(objects[1]!, challenges);
     expect(runtimeState.getState().activeChallenge?.id).toBe(99);
 
     // While modal is open, another interaction is blocked
-    triggerObjectInteraction(objects[2]!, challenges);
-    expect(runtimeState.getState().inventory).toHaveLength(0);
+    await triggerObjectInteraction(objects[2]!, challenges);
+    expect(fetchMock).not.toHaveBeenCalled();
 
     runtimeState.openChallenge(null);
     runtimeState.setPaused(true);
-    triggerObjectInteraction(objects[2]!, challenges);
-    expect(runtimeState.getState().inventory).toHaveLength(0);
+    await triggerObjectInteraction(objects[2]!, challenges);
+    expect(fetchMock).not.toHaveBeenCalled();
 
     runtimeState.setPaused(false);
-    triggerObjectInteraction(objects[2]!, challenges);
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            game_object_id: 3,
+            collected_item: { name: 'Brass Key' },
+            session: {
+              id: 10,
+              user_id: 1,
+              game_id: 1,
+              current_room_id: 1,
+              status: 'active',
+              total_score: 0,
+              total_xp: 0,
+              started_at: null,
+              expires_at: null,
+              completed_at: null,
+              completed_challenge_ids: [],
+              inventory_items: [
+                { id: 1, game_object_id: 3, item_key: 'obj_3', name: 'Brass Key', quantity: 1, is_consumed: false },
+              ],
+              unlocks: [],
+              rewards: [],
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await triggerObjectInteraction(objects[2]!, challenges);
     expect(runtimeState.getState().inventory).toHaveLength(1);
+    expect(runtimeState.getState().inventory[0]?.name).toBe('Brass Key');
   });
 });

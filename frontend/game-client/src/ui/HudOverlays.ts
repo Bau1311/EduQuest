@@ -68,11 +68,10 @@ export class HudOverlays {
     this.container.style.display = 'flex';
     this.container.innerHTML = '';
 
-    const card = this.createCard('Inventory (Temporary Presentation)');
+    const card = this.createCard('Inventory');
     const note = document.createElement('p');
     note.style.cssText = 'font-size:0.85rem;color:#94a3b8;';
-    note.textContent =
-      'Items shown here are temporary client state. Authoritative inventory persistence runs in Phase 6.';
+    note.textContent = 'Authoritative items persisted in your active GameSession.';
     card.appendChild(note);
 
     if (state.inventory.length === 0) {
@@ -83,7 +82,7 @@ export class HudOverlays {
       const list = document.createElement('ul');
       for (const item of state.inventory) {
         const li = document.createElement('li');
-        li.textContent = `${item.name} — ${item.description}`;
+        li.textContent = `${item.name} (x${item.quantity})${item.is_consumed ? ' [Used]' : ''}`;
         list.appendChild(li);
       }
       card.appendChild(list);

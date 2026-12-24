@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runtimeState } from '../services/runtimeState';
 import type { ChallengeStudentData } from '../types/api';
 import { ChallengeModal } from './ChallengeModal';
@@ -7,9 +7,10 @@ import { ChallengeModal } from './ChallengeModal';
 function makeChallenge(
   type: ChallengeStudentData['type'],
   publicConfig: Record<string, unknown>,
+  id = 42,
 ): ChallengeStudentData {
   return {
-    id: Math.floor(Math.random() * 1000) + 1,
+    id,
     room_id: 1,
     game_object_id: 2,
     type,
@@ -21,12 +22,30 @@ function makeChallenge(
   };
 }
 
-describe('Phase 5.4: ChallengeModal', () => {
+describe('Phase 6.6: ChallengeModal authoritative submission', () => {
+  const fetchMock = vi.fn();
   let container: HTMLDivElement;
   let modal: ChallengeModal;
 
   beforeEach(() => {
-    runtimeState.reset();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    runtimeState.setBundle(null, {
+      id: 10,
+      user_id: 1,
+      game_id: 1,
+      current_room_id: 1,
+      status: 'active',
+      total_score: 0,
+      total_xp: 0,
+      started_at: null,
+      expires_at: null,
+      completed_at: null,
+      completed_challenge_ids: [],
+      inventory_items: [],
+      unlocks: [],
+      rewards: [],
+    });
     container = document.createElement('div');
     document.body.appendChild(container);
     modal = new ChallengeModal(container);
@@ -35,9 +54,44 @@ describe('Phase 5.4: ChallengeModal', () => {
   afterEach(() => {
     modal.destroy();
     container.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it('renders multiple_choice, rejects empty submit, and returns pending_phase_6 on valid input', async () => {
+  it('submits answer to authoritative backend API and updates session score/xp', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            challenge_id: 42,
+            is_correct: true,
+            is_completed: true,
+            score_awarded: 100,
+            xp_awarded: 50,
+            attempts_count: 1,
+            feedback: 'Challenge completed.',
+            session: {
+              id: 10,
+              user_id: 1,
+              game_id: 1,
+              current_room_id: 1,
+              status: 'active',
+              total_score: 100,
+              total_xp: 50,
+              started_at: null,
+              expires_at: null,
+              completed_at: null,
+              completed_challenge_ids: [42],
+              inventory_items: [],
+              unlocks: [],
+              rewards: [],
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
     runtimeState.openChallenge(
       makeChallenge('multiple_choice', { prompt: 'Pick A or B', options: ['A', 'B'] }),
     );
@@ -48,26 +102,30 @@ describe('Phase 5.4: ChallengeModal', () => {
     expect(container.querySelector('[data-testid="challenge-feedback"]')?.textContent).toContain(
       'Please provide an answer',
     );
+    expect(fetchMock).not.toHaveBeenCalled();
 
     const radio = container.querySelector('input[type="radio"]') as HTMLInputElement;
     radio.checked = true;
     radio.dispatchEvent(new Event('change'));
     form.dispatchEvent(new Event('submit'));
-    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 10));
 
     expect(container.querySelector('[data-testid="challenge-feedback"]')?.textContent).toContain(
-      'pending Phase 6',
+      '+100 Score, +50 XP',
     );
+    expect(runtimeState.getState().session?.total_score).toBe(100);
+    expect(runtimeState.getState().session?.total_xp).toBe(50);
   });
 
   it('renders text_answer, code_cipher, sequence_order, and item_interaction and closes on cancel', async () => {
+    let idx = 100;
     for (const [type, cfg] of [
       ['text_answer', { prompt: 'Enter word' }],
       ['code_cipher', { prompt: 'Decode', cipher_text: 'KHOOR' }],
       ['sequence_order', { prompt: 'Order', items: ['1', '2'] }],
       ['item_interaction', { prompt: 'Use key' }],
     ] as const) {
-      runtimeState.openChallenge(makeChallenge(type, cfg));
+      runtimeState.openChallenge(makeChallenge(type, cfg, idx++));
       expect(container.textContent).toContain(`Type: ${type}`);
       expect(container.querySelector('[data-testid="challenge-input"]')).not.toBeNull();
     }

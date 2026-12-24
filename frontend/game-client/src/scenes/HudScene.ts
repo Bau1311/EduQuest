@@ -5,6 +5,7 @@ import { SCENE_KEYS } from './BootScene';
 export class HudScene extends Phaser.Scene {
   private titleText: Phaser.GameObjects.Text | null = null;
   private roomText: Phaser.GameObjects.Text | null = null;
+  private statsText: Phaser.GameObjects.Text | null = null;
   private promptText: Phaser.GameObjects.Text | null = null;
   private unsubscribe: (() => void) | null = null;
 
@@ -24,6 +25,13 @@ export class HudScene extends Phaser.Scene {
     this.roomText = this.add.text(16, 42, '', {
       fontSize: '13px',
       color: '#cbd5e1',
+      backgroundColor: '#0f172acc',
+      padding: { x: 8, y: 3 },
+    });
+
+    this.statsText = this.add.text(16, 68, 'Score: 0 | XP: 0', {
+      fontSize: '13px',
+      color: '#86efac',
       backgroundColor: '#0f172acc',
       padding: { x: 8, y: 3 },
     });
@@ -117,6 +125,10 @@ export class HudScene extends Phaser.Scene {
     } else {
       this.roomText?.setText('');
     }
+
+    const score = state.session?.total_score ?? 0;
+    const xp = state.session?.total_xp ?? 0;
+    this.statsText?.setText(`Score: ${score} | XP: ${xp}`);
 
     if (state.nearbyObject && !runtimeState.isInputBlocked()) {
       this.promptText?.setText(`[E] Interact with ${state.nearbyObject.name}`).setVisible(true);

@@ -1,3 +1,5 @@
+import { ApiClientError } from '../api/client';
+import { gameplaySessionService } from '../services/gameplaySessionService';
 import { runtimeState } from '../services/runtimeState';
 import type { ChallengeStudentData, GameObjectData } from '../types/api';
 
@@ -30,10 +32,10 @@ export function findNearestInteractable(
   return nearest;
 }
 
-export function triggerObjectInteraction(
+export async function triggerObjectInteraction(
   obj: GameObjectData,
   challenges: readonly ChallengeStudentData[],
-): void {
+): Promise<void> {
   if (runtimeState.isInputBlocked()) {
     return;
   }
@@ -47,20 +49,23 @@ export function triggerObjectInteraction(
     return;
   }
 
-  if (obj.type === 'key') {
-    runtimeState.addTemporaryItem({
-      id: `obj-${obj.id}`,
-      name: obj.name,
-      sourceObjectId: obj.id,
-      description:
-        typeof obj.config?.description === 'string'
-          ? obj.config.description
-          : 'Temporary key item (server persistence in Phase 6).',
-    });
-    runtimeState.openObjectNotice({
-      title: obj.name,
-      message: 'Added to temporary presentation inventory (not yet saved to server).',
-    });
+  const session = runtimeState.getState().session;
+  if (session && (obj.type === 'key' || obj.config?.collectible === true || obj.type === 'door')) {
+    try {
+      const res = await gameplaySessionService.interact(session.id, obj.id);
+      runtimeState.setSession(res.session);
+      runtimeState.openObjectNotice({
+        title: obj.name,
+        message: res.collectedItemName
+          ? `Collected ${res.collectedItemName} (saved to session inventory).`
+          : `Interacted with ${obj.name}.`,
+      });
+    } catch (err) {
+      runtimeState.openObjectNotice({
+        title: obj.name,
+        message: err instanceof ApiClientError ? err.message : 'Interaction denied.',
+      });
+    }
     return;
   }
 

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ApiClientError } from '../api/client';
 import { ASSET_MANIFEST, generatePlaceholderTextures } from '../assets/assets';
 import { gameDataService } from '../services/gameDataService';
+import { gameplaySessionService } from '../services/gameplaySessionService';
 import { runtimeState } from '../services/runtimeState';
 import { SCENE_KEYS } from './BootScene';
 
@@ -50,12 +51,15 @@ export class PreloadScene extends Phaser.Scene {
 
   private async loadGameData(gameId: number): Promise<void> {
     try {
-      const bundle = await gameDataService.loadGameBundle(gameId);
+      const [bundle, session] = await Promise.all([
+        gameDataService.loadGameBundle(gameId),
+        gameplaySessionService.startOrResume(gameId),
+      ]);
       if (!this.scene.isActive(SCENE_KEYS.PRELOAD)) {
         return;
       }
 
-      runtimeState.setBundle(bundle);
+      runtimeState.setBundle(bundle, session);
       this.scene.start(SCENE_KEYS.WORLD);
     } catch (err) {
       const message =

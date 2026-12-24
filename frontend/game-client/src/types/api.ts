@@ -110,3 +110,51 @@ export interface LoadedGameBundle {
   game: GameSummary;
   rooms: LoadedRoomBundle[];
 }
+
+export interface SessionInventoryItemData {
+  id: number;
+  game_object_id: number;
+  item_key: string;
+  name: string;
+  quantity: number;
+  is_consumed: boolean;
+}
+
+export interface SessionUnlockData {
+  unlock_type: 'room' | 'object';
+  target_id: number;
+}
+
+export interface RewardGrantData {
+  reward_code: string;
+  title: string;
+  granted_at: string | null;
+}
+
+export interface GameSessionData {
+  id: number;
+  user_id: number;
+  game_id: number;
+  current_room_id: number | null;
+  status: 'active' | 'completed' | 'abandoned' | 'expired';
+  total_score: number;
+  total_xp: number;
+  started_at: string | null;
+  expires_at: string | null;
+  completed_at: string | null;
+  completed_challenge_ids: number[];
+  inventory_items: SessionInventoryItemData[];
+  unlocks: SessionUnlockData[];
+  rewards: RewardGrantData[];
+}
+
+export interface ChallengeSubmitResponseData {
+  challenge_id: number;
+  is_correct: boolean;
+  is_completed: boolean;
+  score_awarded: number;
+  xp_awarded: number;
+  attempts_count: number;
+  feedback: string;
+  session: GameSessionData;
+}

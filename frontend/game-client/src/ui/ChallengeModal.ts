@@ -1,5 +1,5 @@
 import {
-  phase5PendingSubmissionAdapter,
+  authoritativeSubmissionAdapter,
   type ChallengeSubmissionAdapter,
 } from '../services/challengeSubmissionAdapter';
 import { runtimeState } from '../services/runtimeState';
@@ -13,7 +13,7 @@ export class ChallengeModal {
 
   constructor(
     container: HTMLElement,
-    adapter: ChallengeSubmissionAdapter = phase5PendingSubmissionAdapter,
+    adapter: ChallengeSubmissionAdapter = authoritativeSubmissionAdapter,
   ) {
     this.container = container;
     this.adapter = adapter;
@@ -183,7 +183,7 @@ export class ChallengeModal {
 
       for (const item of inventory) {
         const opt = document.createElement('option');
-        opt.value = item.id;
+        opt.value = `obj-${item.game_object_id}`;
         opt.textContent = item.name;
         select.appendChild(opt);
       }

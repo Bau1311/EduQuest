@@ -73,7 +73,7 @@ export class WorldScene extends Phaser.Scene {
     runtimeState.setNearbyObject(nearest);
 
     if (nearest && this.inputManager.isInteractJustPressed()) {
-      triggerObjectInteraction(nearest, roomBundle.challenges);
+      void triggerObjectInteraction(nearest, roomBundle.challenges);
     }
   }
 

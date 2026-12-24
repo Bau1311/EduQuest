@@ -108,6 +108,10 @@ export class ApiClient {
     return this.request<T>('GET', path);
   }
 
+  post<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>('POST', path, body);
+  }
+
   login(payload: LoginPayload): Promise<ApiResponse<LoginResponseData>> {
     return this.request<ApiResponse<LoginResponseData>>('POST', '/auth/login', payload);
   }
