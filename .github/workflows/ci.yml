@@ -51,7 +51,7 @@ jobs:
         working-directory: backend
         run: ./vendor/bin/pint --test
 
-      - name: Run MySQL migrations and rollback smoke check
+      - name: Run full PHPUnit test suite on MySQL 8.0 InnoDB
         working-directory: backend
         env:
           DB_CONNECTION: mysql
@@ -62,9 +62,9 @@ jobs:
           DB_PASSWORD: ci_root_password
         run: |
           php artisan migrate --force
-          php artisan test tests/Feature/MySqlCompatibilityTest.php
+          ./vendor/bin/phpunit -c phpunit.mysql.xml
 
-      - name: Run full PHPUnit test suite
+      - name: Run full PHPUnit test suite on SQLite
         working-directory: backend
         run: php artisan test
 
