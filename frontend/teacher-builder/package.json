@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0 <27.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
@@ -21,6 +24,6 @@
     "typescript": "^5.8.2",
     "vite": "^6.2.0",
     "vitest": "^4.1.12",
-    "vue-tsc": "^2.2.8"
+    "vue-tsc": "^3.4.4"
   }
 }
