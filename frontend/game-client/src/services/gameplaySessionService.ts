@@ -55,4 +55,25 @@ export const gameplaySessionService = {
     );
     return res.data;
   },
+
+  async getResults(sessionId: number): Promise<{
+    game_title: string | null;
+    status: string;
+    total_score: number;
+    total_xp: number;
+    challenges_completed: number;
+    challenges_total: number;
+  }> {
+    const res = await apiClient.get<
+      ApiResponse<{
+        game_title: string | null;
+        status: string;
+        total_score: number;
+        total_xp: number;
+        challenges_completed: number;
+        challenges_total: number;
+      }>
+    >(`/sessions/${sessionId}/results`);
+    return res.data;
+  },
 };

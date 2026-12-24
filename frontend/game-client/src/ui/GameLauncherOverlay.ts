@@ -38,6 +38,20 @@ export class GameLauncherOverlay {
     p.textContent = message;
     p.style.color = isError ? '#fca5a5' : '#cbd5e1';
     card.appendChild(p);
+
+    if (isError) {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.textContent = 'Retry';
+      retryBtn.setAttribute('data-testid', 'launcher-retry');
+      retryBtn.style.cssText =
+        'padding:0.45rem 0.9rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
+      retryBtn.addEventListener('click', () => {
+        void this.show();
+      });
+      card.appendChild(retryBtn);
+    }
+
     this.container.appendChild(card);
   }
 

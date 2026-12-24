@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { ApiClientError } from '../api/client';
+import { gameplaySessionService } from '../services/gameplaySessionService';
 import { runtimeState, type RuntimeUiState } from '../services/runtimeState';
 import { SCENE_KEYS } from './BootScene';
 
@@ -84,8 +86,7 @@ export class HudScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
 
     prevRoomBtn.on('pointerdown', () => {
-      const idx = runtimeState.getState().currentRoomIndex;
-      runtimeState.setRoomIndex(idx - 1);
+      void this.switchRoom(-1);
     });
 
     const nextRoomBtn = this.add
@@ -98,8 +99,20 @@ export class HudScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
 
     nextRoomBtn.on('pointerdown', () => {
-      const idx = runtimeState.getState().currentRoomIndex;
-      runtimeState.setRoomIndex(idx + 1);
+      void this.switchRoom(1);
+    });
+
+    const finishBtn = this.add
+      .text(850, 504, '[ Finish ]', {
+        fontSize: '13px',
+        color: '#86efac',
+        backgroundColor: '#0f172acc',
+        padding: { x: 8, y: 4 },
+      })
+      .setInteractive({ useHandCursor: true });
+
+    finishBtn.on('pointerdown', () => {
+      void this.finishGame();
     });
 
     this.unsubscribe = runtimeState.subscribe((state) => {
@@ -110,6 +123,53 @@ export class HudScene extends Phaser.Scene {
       this.unsubscribe?.();
       this.unsubscribe = null;
     });
+  }
+
+  private async switchRoom(delta: number): Promise<void> {
+    const state = runtimeState.getState();
+    const targetIdx = state.currentRoomIndex + delta;
+    const targetBundle = state.bundle?.rooms[targetIdx];
+    if (!targetBundle) {
+      return;
+    }
+
+    if (!state.session) {
+      runtimeState.setRoomIndex(targetIdx);
+      return;
+    }
+
+    try {
+      const updated = await gameplaySessionService.enterRoom(state.session.id, targetBundle.room.id);
+      runtimeState.setSession(updated);
+      runtimeState.setRoomIndex(targetIdx);
+    } catch (err) {
+      runtimeState.openObjectNotice({
+        title: 'Room Locked',
+        message: err instanceof ApiClientError ? err.message : 'Cannot enter this room yet.',
+      });
+    }
+  }
+
+  private async finishGame(): Promise<void> {
+    const session = runtimeState.getState().session;
+    if (!session) {
+      return;
+    }
+
+    try {
+      const completed = await gameplaySessionService.completeSession(session.id);
+      runtimeState.setSession(completed);
+      const results = await gameplaySessionService.getResults(session.id);
+      runtimeState.openObjectNotice({
+        title: 'Escape Room Completed!',
+        message: `Final Score: ${results.total_score} | Total XP: ${results.total_xp} | Challenges: ${results.challenges_completed}/${results.challenges_total}`,
+      });
+    } catch (err) {
+      runtimeState.openObjectNotice({
+        title: 'Cannot Complete Game',
+        message: err instanceof ApiClientError ? err.message : 'Complete all required challenges first.',
+      });
+    }
   }
 
   private syncHud(state: RuntimeUiState): void {

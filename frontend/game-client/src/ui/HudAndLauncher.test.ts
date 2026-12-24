@@ -48,6 +48,21 @@ describe('Phase 5.5: GameLauncherOverlay & HudOverlays', () => {
     expect(onSelect).toHaveBeenCalledWith(5);
   });
 
+  it('shows retry button when game launcher API fails', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'SERVER_ERROR', message: 'Backend down' } }), {
+        status: 500,
+      }),
+    );
+
+    const container = document.createElement('div');
+    const launcher = new GameLauncherOverlay(container, vi.fn());
+    await launcher.show();
+
+    expect(container.textContent).toContain('Backend down');
+    expect(container.querySelector('[data-testid="launcher-retry"]')).not.toBeNull();
+  });
+
   it('renders pause menu, resumes, and triggers exit callback', () => {
     const container = document.createElement('div');
     const onExit = vi.fn();
