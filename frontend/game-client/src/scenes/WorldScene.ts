@@ -3,7 +3,11 @@ import { InteractiveObject } from '../entities/InteractiveObject';
 import { PlayerController } from '../entities/PlayerController';
 import { runtimeState } from '../services/runtimeState';
 import { InputManager } from '../systems/InputManager';
-import { findNearestInteractable, triggerObjectInteraction } from '../systems/InteractionSystem';
+import {
+  cancelPendingInteraction,
+  findNearestInteractable,
+  triggerObjectInteraction,
+} from '../systems/InteractionSystem';
 import { defaultRoomLayoutAdapter } from '../world/roomLayoutAdapter';
 import { renderRoomSurface, type RoomRenderHandle } from '../world/RoomRenderer';
 import { SCENE_KEYS } from './BootScene';
@@ -118,6 +122,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private clearRoomEntities(): void {
+    cancelPendingInteraction();
     this.roomRenderHandle?.destroy();
     this.roomRenderHandle = null;
     for (const obj of this.renderedObjects) {

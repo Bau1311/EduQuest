@@ -148,6 +148,7 @@ export class HudScene extends Phaser.Scene {
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.cancelPendingAction();
+      runtimeState.setActionStatus(null);
       this.unsubscribe?.();
       this.unsubscribe = null;
     });
@@ -249,10 +250,7 @@ export class HudScene extends Phaser.Scene {
       }
       this.pendingActionController = null;
       runtimeState.setActionStatus(null);
-      runtimeState.openObjectNotice({
-        title: 'Escape Room Completed!',
-        message: `Final Score: ${results.total_score} | Total XP: ${results.total_xp} | Challenges: ${results.challenges_completed}/${results.challenges_total}`,
-      });
+      runtimeState.setCompletionResults(results);
     } catch (err) {
       if (seq !== this.actionSeq || controller.signal.aborted || isAbortError(err)) {
         return;

@@ -7,6 +7,15 @@ import type {
   SessionInventoryItemData,
 } from '../types/api';
 
+export interface SessionResultsSnapshot {
+  game_title: string | null;
+  status: string;
+  total_score: number;
+  total_xp: number;
+  challenges_completed: number;
+  challenges_total: number;
+}
+
 export interface RuntimeUiState {
   bundle: LoadedGameBundle | null;
   session: GameSessionData | null;
@@ -20,6 +29,7 @@ export interface RuntimeUiState {
   isInventoryOpen: boolean;
   isQuestLogOpen: boolean;
   actionStatusMessage: string | null;
+  completionResults: SessionResultsSnapshot | null;
   errorMessage: string | null;
 }
 
@@ -39,6 +49,7 @@ class RuntimeStateService {
     isInventoryOpen: false,
     isQuestLogOpen: false,
     actionStatusMessage: null,
+    completionResults: null,
     errorMessage: null,
   };
 
@@ -62,7 +73,8 @@ class RuntimeStateService {
       this.state.activeChallenge !== null ||
       this.state.activeObjectNotice !== null ||
       this.state.isInventoryOpen ||
-      this.state.isQuestLogOpen
+      this.state.isQuestLogOpen ||
+      this.state.completionResults !== null
     );
   }
 
@@ -94,6 +106,7 @@ class RuntimeStateService {
       isInventoryOpen: false,
       isQuestLogOpen: false,
       actionStatusMessage: null,
+      completionResults: null,
       errorMessage: null,
     };
     this.notify();
@@ -168,6 +181,18 @@ class RuntimeStateService {
       return;
     }
     this.state = { ...this.state, actionStatusMessage: message };
+    this.notify();
+  }
+
+  setCompletionResults(results: SessionResultsSnapshot | null): void {
+    this.state = {
+      ...this.state,
+      completionResults: results,
+      isInventoryOpen: false,
+      isQuestLogOpen: false,
+      activeChallenge: null,
+      activeObjectNotice: null,
+    };
     this.notify();
   }
 

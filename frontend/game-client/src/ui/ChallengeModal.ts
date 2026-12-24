@@ -10,6 +10,8 @@ export class ChallengeModal {
   private readonly adapter: ChallengeSubmissionAdapter;
   private unsubscribe: (() => void) | null = null;
   private activeChallengeId: number | null = null;
+  private activeSubmitController: AbortController | null = null;
+  private submitSeq = 0;
 
   constructor(
     container: HTMLElement,
@@ -20,15 +22,25 @@ export class ChallengeModal {
     this.unsubscribe = runtimeState.subscribe((state) => {
       if (state.activeChallenge) {
         if (this.activeChallengeId !== state.activeChallenge.id) {
+          this.cancelPendingSubmission();
           this.activeChallengeId = state.activeChallenge.id;
           this.render(state.activeChallenge);
         }
       } else {
+        this.cancelPendingSubmission();
         this.activeChallengeId = null;
         this.container.innerHTML = '';
         this.container.style.display = 'none';
       }
     });
+  }
+
+  private cancelPendingSubmission(): void {
+    this.submitSeq += 1;
+    if (this.activeSubmitController) {
+      this.activeSubmitController.abort();
+      this.activeSubmitController = null;
+    }
   }
 
   private render(challenge: ChallengeStudentData): void {
@@ -39,7 +51,7 @@ export class ChallengeModal {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.style.cssText =
-      'background:#1e293b;color:#f8fafc;max-width:480px;width:92%;padding:1.5rem;border-radius:8px;border:1px solid #475569;font-family:system-ui,sans-serif;';
+      'background:#1e293b;color:#f8fafc;max-width:480px;width:92%;max-height:85vh;overflow-y:auto;padding:1.5rem;border-radius:8px;border:1px solid #475569;font-family:system-ui,sans-serif;';
 
     const title = document.createElement('h3');
     title.style.marginTop = '0';
@@ -94,28 +106,53 @@ export class ChallengeModal {
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (this.activeSubmitController !== null) {
+        return;
+      }
+
+      const seq = ++this.submitSeq;
+      const controller = new AbortController();
+      this.activeSubmitController = controller;
       submitBtn.disabled = true;
       feedback.textContent = 'Submitting answer...';
       feedback.style.color = '#cbd5e1';
       const submittedChallengeId = challenge.id;
 
       try {
-        const result = await this.adapter.submit(challenge, {
-          challengeId: challenge.id,
-          answer: getAnswer(),
-        });
-        if (this.activeChallengeId !== submittedChallengeId) {
+        const result = await this.adapter.submit(
+          challenge,
+          {
+            challengeId: challenge.id,
+            answer: getAnswer(),
+          },
+          { signal: controller.signal },
+        );
+        if (
+          seq !== this.submitSeq ||
+          controller.signal.aborted ||
+          this.activeChallengeId !== submittedChallengeId ||
+          result.status === 'aborted'
+        ) {
           return;
         }
         feedback.textContent = result.message;
-        feedback.style.color = result.status === 'rejected' ? '#fca5a5' : '#86efac';
+        feedback.style.color =
+          result.status === 'accepted' ? '#86efac' : '#fca5a5';
       } catch {
-        if (this.activeChallengeId !== submittedChallengeId) {
+        if (
+          seq !== this.submitSeq ||
+          controller.signal.aborted ||
+          this.activeChallengeId !== submittedChallengeId
+        ) {
           return;
         }
-        feedback.textContent = 'Submission failed due to a server error. Your answer was preserved — try again.';
+        feedback.textContent =
+          'Submission failed due to a server error. Your answer was preserved — try again.';
         feedback.style.color = '#fca5a5';
       } finally {
+        if (this.activeSubmitController === controller) {
+          this.activeSubmitController = null;
+        }
         if (this.activeChallengeId === submittedChallengeId) {
           submitBtn.disabled = false;
         }
@@ -226,6 +263,7 @@ export class ChallengeModal {
   }
 
   destroy(): void {
+    this.cancelPendingSubmission();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.container.innerHTML = '';

@@ -59,7 +59,46 @@ export const gameplaySessionService = {
       { answer, idempotency_key: idempotencyKey },
       options,
     );
-    return res.data;
+    if (!res?.data || typeof res.data !== 'object') {
+      throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid challenge submission response.');
+    }
+    return {
+      ...res.data,
+      session: assertValidSession(res.data.session),
+    };
+  },
+
+  async useInventoryItem(
+    sessionId: number,
+    itemId: number,
+    targetObjectId?: number,
+    options?: RequestOptions,
+  ): Promise<{
+    itemId: number;
+    isConsumed: boolean;
+    unlockedObject: unknown;
+    session: GameSessionData;
+  }> {
+    const body = targetObjectId !== undefined ? { target_object_id: targetObjectId } : undefined;
+    const res = await apiClient.post<
+      ApiResponse<{
+        item_id: number;
+        is_consumed: boolean;
+        unlocked_object: unknown;
+        session: GameSessionData;
+      }>
+    >(`/sessions/${sessionId}/inventory/${itemId}/use`, body, options);
+
+    if (!res?.data || typeof res.data !== 'object') {
+      throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid inventory use response.');
+    }
+
+    return {
+      itemId: res.data.item_id,
+      isConsumed: Boolean(res.data.is_consumed),
+      unlockedObject: res.data.unlocked_object ?? null,
+      session: assertValidSession(res.data.session),
+    };
   },
 
   async enterRoom(
@@ -105,6 +144,9 @@ export const gameplaySessionService = {
         challenges_total: number;
       }>
     >(`/sessions/${sessionId}/results`, options);
+    if (!res?.data || typeof res.data !== 'object' || typeof res.data.total_score !== 'number') {
+      throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid session results payload.');
+    }
     return res.data;
   },
 };
