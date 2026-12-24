@@ -1,4 +1,5 @@
 import { createMemoryHistory, createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { confirmDiscardChanges } from '../composables/useUnsavedGuard';
 import { useAuthStore } from '../stores/authStore';
 import type { UserRole } from '../types/api';
 import CourseDetailView from '../views/CourseDetailView.vue';
@@ -53,8 +54,9 @@ export function createAppRouter(useMemory = false) {
     routes,
   });
 
-  appRouter.beforeEach((to) => {
+  appRouter.beforeEach((to, from) => {
     const authStore = useAuthStore();
+    authStore.checkExpiry();
     const requiresAuth = to.meta.requiresAuth !== false;
 
     if (requiresAuth && !authStore.isAuthenticated.value) {
@@ -70,7 +72,12 @@ export function createAppRouter(useMemory = false) {
       return { name: 'home' };
     }
 
-    return true;
+    const changesResource = to.name !== from.name ||
+      Object.keys(from.params).some((key) => to.params[key] !== from.params[key]);
+    return !changesResource || confirmDiscardChanges(
+      appRouter,
+      'You have unsaved changes. Leave this page without saving?',
+    );
   });
 
   return appRouter;

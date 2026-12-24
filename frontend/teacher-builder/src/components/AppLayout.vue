@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
+import { confirmDiscardChanges } from '../composables/useUnsavedGuard';
 import { useAuthStore } from '../stores/authStore';
 
 const router = useRouter();
@@ -9,8 +10,8 @@ const authStore = useAuthStore();
 const user = computed(() => authStore.state.user);
 
 async function handleLogout(): Promise<void> {
+  if (!confirmDiscardChanges(router, 'Sign out and discard your unsaved changes?')) return;
   await authStore.logout();
-  await router.push({ name: 'login' });
 }
 </script>
 

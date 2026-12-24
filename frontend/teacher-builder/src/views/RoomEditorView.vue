@@ -151,6 +151,7 @@ function handleSaveRoom(): void {
 
       <GameObjectEditorPanel
         :key="room.id"
+        :game-id="game.id"
         :room-id="room.id"
         :is-draft="isDraft"
         :disabled="!canMutate"

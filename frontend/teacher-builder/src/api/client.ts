@@ -9,6 +9,21 @@ import type {
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000/api/v1';
 
+export interface RequestSession {
+  token: string;
+  signal: AbortSignal;
+}
+
+type AuthMode = 'protected' | 'public' | 'revoke';
+const INVALID_SESSION_MESSAGE = 'Your session is no longer valid. Please sign in again.';
+const HTTP_MESSAGES: Partial<Record<number, string>> = {
+  401: INVALID_SESSION_MESSAGE,
+  403: 'You do not have permission to perform this action.',
+  404: 'The requested resource could not be found.',
+  409: 'This action conflicts with the current state of the resource.',
+  422: 'Some fields need attention.',
+};
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -29,18 +44,18 @@ export class ApiClientError extends Error {
 
 export class ApiClient {
   private readonly baseUrl: string;
-  private tokenProvider: (() => string | null) | null = null;
-  private unauthorizedHandler: (() => void) | null = null;
+  private sessionProvider: (() => RequestSession | null) | null = null;
+  private unauthorizedHandler: ((error: ApiClientError) => void) | null = null;
 
   constructor(baseUrl: string = API_BASE_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
 
   configureAuth(
-    tokenProvider: () => string | null,
-    onUnauthorized: () => void,
+    sessionProvider: () => RequestSession | null,
+    onUnauthorized: (error: ApiClientError) => void,
   ): void {
-    this.tokenProvider = tokenProvider;
+    this.sessionProvider = sessionProvider;
     this.unauthorizedHandler = onUnauthorized;
   }
 
@@ -49,7 +64,18 @@ export class ApiClient {
     path: string,
     body?: unknown,
     signal?: AbortSignal,
+    authMode: AuthMode = 'protected',
   ): Promise<T> {
+    const session = authMode === 'public' ? null : this.sessionProvider?.() ?? null;
+    if (authMode !== 'public' && this.sessionProvider && !session) {
+      throw new ApiClientError(401, 'AUTH_REQUIRED', INVALID_SESSION_MESSAGE);
+    }
+    // Revocation must reach the server after the local session is cleared.
+    const requestSignal = session && authMode === 'protected'
+      ? signal ? AbortSignal.any([signal, session.signal]) : session.signal
+      : signal;
+    requestSignal?.throwIfAborted();
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
@@ -58,21 +84,22 @@ export class ApiClient {
       headers['Content-Type'] = 'application/json';
     }
 
-    const token = this.tokenProvider?.() ?? null;
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+    if (session) {
+      headers['Authorization'] = `Bearer ${session.token}`;
     }
 
     const response = await fetch(`${this.baseUrl}${path}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal,
+      signal: requestSignal,
+      cache: 'no-store',
     });
+    requestSignal?.throwIfAborted();
 
     if (!response.ok) {
       let code = 'HTTP_ERROR';
-      let message = `Request failed with status ${response.status}`;
+      let message = HTTP_MESSAGES[response.status] ?? `Request failed with status ${response.status}`;
       let fieldErrors: Record<string, string[]> = {};
 
       try {
@@ -91,15 +118,24 @@ export class ApiClient {
       } catch {
         // Ignore JSON parse errors on non-JSON error responses
       }
+      requestSignal?.throwIfAborted();
 
-      if (response.status === 401 && path !== '/auth/login') {
-        this.unauthorizedHandler?.();
+      const error = new ApiClientError(response.status, code, message, fieldErrors);
+      if (
+        authMode === 'protected' &&
+        session &&
+        (response.status === 401 || (response.status === 403 && code === 'ACCOUNT_INACTIVE')) &&
+        this.sessionProvider?.() === session
+      ) {
+        this.unauthorizedHandler?.(error);
       }
-
-      throw new ApiClientError(response.status, code, message, fieldErrors);
+      throw error;
     }
 
-    return (await response.json()) as T;
+    const data = (await response.json()) as T;
+    if (authMode === 'protected' && session) this.sessionProvider?.();
+    requestSignal?.throwIfAborted();
+    return data;
   }
 
   get<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -119,11 +155,11 @@ export class ApiClient {
   }
 
   login(payload: LoginPayload): Promise<ApiResponse<LoginResponseData>> {
-    return this.post<ApiResponse<LoginResponseData>>('/auth/login', payload);
+    return this.request<ApiResponse<LoginResponseData>>('POST', '/auth/login', payload, undefined, 'public');
   }
 
   logout(): Promise<ApiResponse<{ message: string }>> {
-    return this.post<ApiResponse<{ message: string }>>('/auth/logout');
+    return this.request<ApiResponse<{ message: string }>>('POST', '/auth/logout', undefined, undefined, 'revoke');
   }
 
   me(): Promise<ApiResponse<AuthUser>> {

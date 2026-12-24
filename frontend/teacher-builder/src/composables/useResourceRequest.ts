@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef } from 'vue';
 import { ApiClientError } from '../api/client';
+import { useAuthStore } from '../stores/authStore';
 
 interface ResourceScope<Identity> {
   identity: Identity;
@@ -35,6 +36,8 @@ export function useResourceRequest<Identity, Data>(
     loaded?: (data: Data, previous: Data | null) => void;
   },
 ) {
+  const { sessionId } = useAuthStore();
+  const owningSession = sessionId.value;
   const data = shallowRef<Data | null>(null);
   const loading = ref(false);
   const loadError = ref<string | null>(null);
@@ -109,13 +112,14 @@ export function useResourceRequest<Identity, Data>(
     readController = undefined;
   }
 
-  watch(identity, (next) => {
+  watch([identity, sessionId], ([next, session]) => {
     leaveScope();
     data.value = null;
     pending.value = null;
     loading.value = false;
     loadError.value = null;
     options.reset?.();
+    if (session === null || session !== owningSession) return;
     if (next === null) {
       loadError.value = options.invalidMessage ?? null;
       return;

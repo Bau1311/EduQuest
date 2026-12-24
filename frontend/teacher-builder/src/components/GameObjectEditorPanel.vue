@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, shallowRef } from 'vue';
+import { useRoute } from 'vue-router';
 import { objectsApi } from '../api/objects';
 import { moveSibling } from '../api/reorder';
-import { requestMessage, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
+import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
 import type { GameObject, GameObjectType } from '../types/api';
 import { validateJsonConfigText } from '../utils/jsonValidation';
@@ -10,8 +11,12 @@ import { validateJsonConfigText } from '../utils/jsonValidation';
 const OBJECT_TYPES: GameObjectType[] = [
   'door', 'chest', 'key', 'note', 'book', 'switch', 'npc', 'terminal', 'prop',
 ];
-const props = defineProps<{ roomId: number; isDraft: boolean; disabled: boolean }>();
-const roomId = computed(() => props.roomId);
+const props = defineProps<{ gameId: number; roomId: number; isDraft: boolean; disabled: boolean }>();
+const route = useRoute();
+const roomId = computed(() =>
+  routeId(route.params.gameId) === props.gameId && routeId(route.params.roomId) === props.roomId
+    ? props.roomId : null,
+);
 const error = ref<string | null>(null);
 const fields = ref<Record<string, string[]>>({});
 const editingId = ref<number | null>(null);
@@ -132,7 +137,7 @@ function handleDelete(id: number): void {
 
 <template>
   <section class="card" data-testid="object-editor-panel">
-    <h2>Game Objects ({{ objects.length }})</h2>
+    <h2>Game Objects<span v-if="data && !loading && !loadError"> ({{ objects.length }})</span></h2>
     <p v-if="loading" role="status">Loading objects…</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
