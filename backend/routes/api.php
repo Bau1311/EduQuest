@@ -12,19 +12,13 @@ use App\Http\Controllers\Api\V1\GameController;
 use App\Http\Controllers\Api\V1\GameObjectController;
 use App\Http\Controllers\Api\V1\GameplayController;
 use App\Http\Controllers\Api\V1\GameSessionController;
+use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\RoomController;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/health', function (): JsonResponse {
-    return response()->json([
-        'data' => [
-            'status' => 'ok',
-            'service' => 'eduquest-api',
-        ],
-    ]);
-});
+Route::get('/health', [HealthController::class, 'liveness']);
+Route::get('/health/ready', [HealthController::class, 'readiness']);
 
 Route::prefix('auth')->group(function (): void {
     Route::post('/login', [AuthController::class, 'login'])
