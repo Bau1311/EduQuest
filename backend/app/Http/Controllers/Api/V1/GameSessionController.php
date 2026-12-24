@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Engines\GameEngine;
+use App\Engines\ProgressEngine;
 use App\Enums\GameSessionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\GameSessionResource;
@@ -17,7 +18,10 @@ use Illuminate\Support\Facades\Gate;
 
 class GameSessionController extends Controller
 {
-    public function __construct(private readonly GameEngine $gameEngine) {}
+    public function __construct(
+        private readonly GameEngine $gameEngine,
+        private readonly ProgressEngine $progressEngine,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -92,6 +96,37 @@ class GameSessionController extends Controller
 
         return response()->json([
             'data' => (new GameSessionResource($updated))->resolve(),
+        ]);
+    }
+
+    public function complete(GameSession $session): JsonResponse
+    {
+        Gate::authorize('operate', $session);
+
+        $result = $this->progressEngine->complete($session);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'error' => [
+                    'code' => $result['code'] ?? 'CANNOT_COMPLETE',
+                    'message' => $result['message'] ?? 'Unable to complete session.',
+                ],
+            ], 409);
+        }
+
+        return response()->json([
+            'data' => (new GameSessionResource($result['session']))->resolve(),
+        ]);
+    }
+
+    public function results(GameSession $session): JsonResponse
+    {
+        Gate::authorize('view', $session);
+
+        $this->gameEngine->refreshExpiration($session);
+
+        return response()->json([
+            'data' => $this->progressEngine->buildResults($session),
         ]);
     }
 }

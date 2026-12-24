@@ -58,6 +58,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/sessions', [GameSessionController::class, 'index']);
     Route::get('/sessions/{session}', [GameSessionController::class, 'show']);
     Route::post('/sessions/{session}/abandon', [GameSessionController::class, 'abandon']);
+    Route::post('/sessions/{session}/complete', [GameSessionController::class, 'complete']);
+    Route::get('/sessions/{session}/results', [GameSessionController::class, 'results']);
     Route::post('/sessions/{session}/challenges/{challenge}/submit', [ChallengeSubmissionController::class, 'store']);
     Route::post('/sessions/{session}/interact', [GameplayController::class, 'interact']);
     Route::get('/sessions/{session}/inventory', [GameplayController::class, 'inventory']);
