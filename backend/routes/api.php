@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChallengeController;
+use App\Http\Controllers\Api\V1\ChallengeSubmissionController;
 use App\Http\Controllers\Api\V1\CourseController;
 use App\Http\Controllers\Api\V1\EnrollmentController;
 use App\Http\Controllers\Api\V1\GameController;
@@ -56,6 +57,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/sessions', [GameSessionController::class, 'index']);
     Route::get('/sessions/{session}', [GameSessionController::class, 'show']);
     Route::post('/sessions/{session}/abandon', [GameSessionController::class, 'abandon']);
+    Route::post('/sessions/{session}/challenges/{challenge}/submit', [ChallengeSubmissionController::class, 'store']);
 
     Route::middleware('role:teacher,admin')->group(function (): void {
         Route::post('/courses', [CourseController::class, 'store']);
