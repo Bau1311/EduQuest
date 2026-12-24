@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Engines\GameEngine;
+use App\Engines\InventoryEngine;
+use App\Engines\RuleEngine;
+use App\Enums\GameSessionStatus;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Gameplay\InteractRequest;
+use App\Http\Requests\Gameplay\UseItemRequest;
+use App\Http\Resources\GameSessionResource;
+use App\Models\GameObject;
+use App\Models\GameSession;
+use App\Models\Room;
+use App\Models\SessionInventoryItem;
+use App\Models\SessionUnlock;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class GameplayController extends Controller
+{
+    public function __construct(
+        private readonly GameEngine $gameEngine,
+        private readonly InventoryEngine $inventoryEngine,
+        private readonly RuleEngine $ruleEngine,
+    ) {}
+
+    public function interact(InteractRequest $request, GameSession $session): JsonResponse
+    {
+        Gate::authorize('operate', $session);
+        $this->gameEngine->refreshExpiration($session);
+
+        if ($session->status !== GameSessionStatus::ACTIVE) {
+            return $this->inactiveSessionError();
+        }
+
+        /** @var GameObject $object */
+        $object = GameObject::query()->findOrFail($request->validated('game_object_id'));
+        if ($object->room?->game_id !== $session->game_id) {
+            abort(404);
+        }
+
+        $unlockCheck = $this->ruleEngine->evaluateObjectUnlock($session, $object);
+        if (! $unlockCheck['allowed']) {
+            return response()->json([
+                'error' => [
+                    'code' => 'UNLOCK_REQUIREMENT_NOT_MET',
+                    'message' => $unlockCheck['reason'] ?? 'Interaction is locked.',
+                ],
+            ], 403);
+        }
+
+        $collected = null;
+        if ($this->inventoryEngine->isCollectible($object)) {
+            $result = $this->inventoryEngine->collect($session, $object);
+            $collected = $result['item'];
+        } else {
+            SessionUnlock::query()->firstOrCreate(
+                [
+                    'game_session_id' => $session->id,
+                    'unlock_type' => 'object',
+                    'target_id' => $object->id,
+                ],
+                ['unlocked_at' => now()],
+            );
+        }
+
+        $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+
+        return response()->json([
+            'data' => [
+                'game_object_id' => $object->id,
+                'collected_item' => $collected?->only(['id', 'game_object_id', 'item_key', 'name', 'quantity']),
+                'session' => (new GameSessionResource($session))->resolve(),
+            ],
+        ]);
+    }
+
+    public function inventory(GameSession $session): JsonResponse
+    {
+        Gate::authorize('view', $session);
+
+        $items = $session->inventoryItems()
+            ->orderBy('id')
+            ->get()
+            ->map(fn (SessionInventoryItem $item) => [
+                'id' => $item->id,
+                'game_object_id' => $item->game_object_id,
+                'item_key' => $item->item_key,
+                'name' => $item->name,
+                'quantity' => $item->quantity,
+                'is_consumed' => $item->is_consumed,
+            ]);
+
+        return response()->json([
+            'data' => $items,
+        ]);
+    }
+
+    public function useItem(
+        UseItemRequest $request,
+        GameSession $session,
+        SessionInventoryItem $item,
+    ): JsonResponse {
+        Gate::authorize('operate', $session);
+        $this->gameEngine->refreshExpiration($session);
+
+        if ($session->status !== GameSessionStatus::ACTIVE) {
+            return $this->inactiveSessionError();
+        }
+
+        if ($item->game_session_id !== $session->id) {
+            abort(404);
+        }
+
+        if ($item->is_consumed) {
+            return response()->json([
+                'error' => [
+                    'code' => 'ITEM_ALREADY_CONSUMED',
+                    'message' => 'This inventory item has already been consumed.',
+                ],
+            ], 409);
+        }
+
+        $targetObject = null;
+        $targetObjectId = $request->validated('target_object_id');
+        if ($targetObjectId !== null) {
+            $targetObject = GameObject::query()->findOrFail($targetObjectId);
+            if ($targetObject->room?->game_id !== $session->game_id) {
+                abort(404);
+            }
+        }
+
+        $result = $this->inventoryEngine->useItem($session, $item, $targetObject);
+        $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+
+        return response()->json([
+            'data' => [
+                'item_id' => $result['item']->id,
+                'is_consumed' => $result['item']->is_consumed,
+                'unlocked_object' => $result['unlocked_object'],
+                'session' => (new GameSessionResource($session))->resolve(),
+            ],
+        ]);
+    }
+
+    public function enterRoom(GameSession $session, Room $room): JsonResponse
+    {
+        Gate::authorize('operate', $session);
+        $this->gameEngine->refreshExpiration($session);
+
+        if ($session->status !== GameSessionStatus::ACTIVE) {
+            return $this->inactiveSessionError();
+        }
+
+        if ($room->game_id !== $session->game_id) {
+            abort(404);
+        }
+
+        $check = $this->ruleEngine->canEnterRoom($session, $room);
+        if (! $check['allowed']) {
+            return response()->json([
+                'error' => [
+                    'code' => 'ROOM_LOCKED',
+                    'message' => $check['reason'] ?? 'Room is locked.',
+                ],
+            ], 403);
+        }
+
+        DB::transaction(function () use ($session, $room): void {
+            $session->current_room_id = $room->id;
+            $session->save();
+
+            SessionUnlock::query()->firstOrCreate(
+                [
+                    'game_session_id' => $session->id,
+                    'unlock_type' => 'room',
+                    'target_id' => $room->id,
+                ],
+                ['unlocked_at' => now()],
+            );
+        });
+
+        $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+
+        return response()->json([
+            'data' => (new GameSessionResource($session))->resolve(),
+        ]);
+    }
+
+    private function inactiveSessionError(): JsonResponse
+    {
+        return response()->json([
+            'error' => [
+                'code' => 'SESSION_NOT_ACTIVE',
+                'message' => 'Session is not active.',
+            ],
+        ], 409);
+    }
+}
