@@ -239,6 +239,19 @@ class Phase10InventoryAndIntegrityTest extends TestCase
             ->assertStatus(409)
             ->assertJsonPath('error.code', 'ITEM_ALREADY_CONSUMED');
 
+        // 7. Using an unconsumed item on an already-unlocked object returns 409 without consuming
+        $this->withHeader('Authorization', 'Bearer '.$s['token'])
+            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$wrongKeyItemId.'/use', [
+                'target_object_id' => $s['goldDoor']->id,
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'OBJECT_ALREADY_UNLOCKED');
+
+        $this->assertDatabaseHas('session_inventory_items', [
+            'id' => $wrongKeyItemId,
+            'is_consumed' => false,
+        ]);
+
         $this->assertDatabaseCount('session_unlocks', 1);
     }
 

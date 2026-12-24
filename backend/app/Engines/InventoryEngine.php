@@ -149,6 +149,21 @@ class InventoryEngine
                     ];
                 }
 
+                $alreadyUnlocked = SessionUnlock::query()
+                    ->where('game_session_id', $lockedSession->id)
+                    ->where('unlock_type', 'object')
+                    ->where('target_id', $targetObject->id)
+                    ->exists();
+
+                if ($alreadyUnlocked) {
+                    return [
+                        'ok' => false,
+                        'status' => 409,
+                        'code' => 'OBJECT_ALREADY_UNLOCKED',
+                        'message' => 'Target object is already unlocked.',
+                    ];
+                }
+
                 $unlockCheck = $this->ruleEngine->evaluateObjectUnlockWithItem($lockedSession, $targetObject, $lockedItem);
                 if (! $unlockCheck['allowed']) {
                     return [
