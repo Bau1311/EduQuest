@@ -92,4 +92,5 @@ All game rules live once in `backend/app/Engines/` (or `Services/`)—never dupl
 - **Trust Boundary:** Everything running in the browser (Phaser & Vue) is untrusted.
 - Client-submitted scores, XP, unlock flags, or inventory mutations are rejected by design; the server computes all outcomes from validated actions and persisted state.
 - Teachers can only mutate their own courses/games; students can only mutate their own active sessions.
+- Challenge validation secrets (`secret_config`) are never returned in student-facing API responses.
 - Authentication tokens are kept in application memory only (never `localStorage` or `sessionStorage`).

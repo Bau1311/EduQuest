@@ -44,30 +44,42 @@
 - `PATCH /api/v1/admin/users/{user}/role` — Assign user role (`admin` only)
 - `PATCH /api/v1/admin/users/{user}/status` — Activate, deactivate, or suspend user (`admin` only; revokes tokens on non-active)
 
-### 2.2 Games *(Proposed — Phase 3/4)*
-- `GET /api/v1/games` — List games (students: published/enrolled; lecturers: owned)
-- `POST /api/v1/games` — Create a new game (lecturer)
-- `GET /api/v1/games/{game}` — Get game details
-- `PATCH /api/v1/games/{game}` — Update game metadata/publish state (lecturer)
-- `DELETE /api/v1/games/{game}` — Delete/archive game (lecturer)
+### 2.2 Courses & Enrollments *(Phase 3.1)*
+- `GET /api/v1/courses` — Paginated list of accessible courses (`student`: active enrollments; `teacher`: owned; `admin`: all)
+- `POST /api/v1/courses` — Create course (`teacher`, `admin`)
+- `GET /api/v1/courses/{course}` — View course details (Policy-checked)
+- `PATCH /api/v1/courses/{course}` — Update course (`teacher` owner / `admin`)
+- `POST /api/v1/courses/{course}/archive` — Archive course (`teacher` owner / `admin`)
+- `GET /api/v1/courses/{course}/enrollments` — List enrollments (`teacher` owner / `admin`; students see only own via `/courses/{course}`)
+- `POST /api/v1/courses/{course}/enrollments` — Enroll a student (`teacher` owner / `admin`)
+- `PATCH /api/v1/courses/{course}/enrollments/{enrollment}` — Update enrollment status (`teacher` owner / `admin`)
 
-### 2.3 Maps & Rooms *(Proposed — Phase 3/4)*
-- `GET /api/v1/games/{game}/rooms` — List rooms for a game
-- `POST /api/v1/games/{game}/rooms` — Create a room (lecturer)
-- `GET /api/v1/rooms/{room}` — Get room layout, map data, and spawn point
-- `PATCH /api/v1/rooms/{room}` — Update room or map configuration (lecturer)
+### 2.3 Games & Lifecycle *(Phase 3.2)*
+- `GET /api/v1/courses/{course}/games` — List games in course (`student`: `published` only if actively enrolled)
+- `POST /api/v1/courses/{course}/games` — Create draft game in owned course (`teacher` owner / `admin`)
+- `GET /api/v1/games/{game}` — View game details (Policy-checked)
+- `PATCH /api/v1/games/{game}` — Update draft game (`teacher` owner / `admin`)
+- `POST /api/v1/games/{game}/publish` — Publish game (`teacher` owner / `admin`)
+- `POST /api/v1/games/{game}/archive` — Archive game (`teacher` owner / `admin`)
 
-### 2.4 Game Objects *(Proposed — Phase 3/4)*
-- `GET /api/v1/rooms/{room}/objects` — List interactive objects in a room
-- `POST /api/v1/rooms/{room}/objects` — Place/create a game object (lecturer)
-- `PATCH /api/v1/objects/{object}` — Update object properties/unlock rules (lecturer)
-- `DELETE /api/v1/objects/{object}` — Remove object (lecturer)
-
-### 2.5 Challenges *(Proposed — Phase 3/4/6)*
-- `GET /api/v1/games/{game}/challenges` — List challenges (lecturer authoring; student view strips answer keys)
-- `POST /api/v1/games/{game}/challenges` — Create challenge & questions (lecturer)
-- `PATCH /api/v1/challenges/{challenge}` — Update challenge (lecturer)
-- `POST /api/v1/sessions/{session}/challenges/{challenge}/submit` — Submit student answer for server-side validation
+### 2.4 Rooms, Game Objects & Challenges *(Phase 3.3)*
+- `GET /api/v1/games/{game}/rooms` — List ordered rooms in game
+- `POST /api/v1/games/{game}/rooms` — Create room in draft game (`teacher` owner / `admin`)
+- `GET /api/v1/games/{game}/rooms/{room}` — View room (nested ownership verified)
+- `PATCH /api/v1/games/{game}/rooms/{room}` — Update room
+- `DELETE /api/v1/games/{game}/rooms/{room}` — Soft-delete room
+- `POST /api/v1/games/{game}/rooms/reorder` — Reorder rooms deterministically
+- `GET /api/v1/rooms/{room}/objects` — List ordered objects in room
+- `POST /api/v1/rooms/{room}/objects` — Create object in draft game room
+- `PATCH /api/v1/rooms/{room}/objects/{object}` — Update object (nested ownership verified)
+- `DELETE /api/v1/rooms/{room}/objects/{object}` — Soft-delete object
+- `POST /api/v1/rooms/{room}/objects/reorder` — Reorder objects
+- `GET /api/v1/rooms/{room}/challenges` — List challenges (`ChallengeStudentResource` omits `secret_config` for students)
+- `POST /api/v1/rooms/{room}/challenges` — Create challenge in draft game room
+- `GET /api/v1/rooms/{room}/challenges/{challenge}` — View challenge (nested ownership verified; `secret_config` stripped for students)
+- `PATCH /api/v1/rooms/{room}/challenges/{challenge}` — Update challenge
+- `DELETE /api/v1/rooms/{room}/challenges/{challenge}` — Soft-delete challenge
+- `POST /api/v1/rooms/{room}/challenges/reorder` — Reorder challenges
 
 ### 2.6 Player Sessions *(Proposed — Phase 5/6)*
 - `POST /api/v1/games/{game}/sessions` — Start or resume a student `GameSession`

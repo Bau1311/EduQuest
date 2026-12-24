@@ -28,11 +28,11 @@
 ---
 
 ## Phase 3: Core Game Data
-- **Goal:** Finalize and implement core database schema and CRUD APIs for courses, games, maps, rooms, objects, items, quests, challenges, and unlock rules.
+- **Goal:** Finalize and implement core database schema and CRUD APIs for courses, enrollments, games (with publication lifecycle), rooms, game objects, and challenges (with public/secret data separation).
 - **Dependencies:** Phase 2.
-- **Expected Deliverables:** Finalized `DATABASE-DESIGN.md`, reversible Laravel migrations, Eloquent models, FormRequests, Policies, and CRUD endpoints.
-- **Acceptance Criteria:** Migrations run and roll back cleanly; lecturer ownership enforced; CRUD tests pass.
-- **Main Risks:** Overly rigid map/rule schema before Teacher Builder UX is validated.
+- **Expected Deliverables:** ADR 0004, finalized `DATABASE-DESIGN.md`, reversible Laravel migrations, Eloquent models/enums, FormRequests, Policies, API Resources, and full ownership/secret-leakage tests.
+- **Acceptance Criteria:** Migrations run and roll back cleanly; teacher ownership & nested parent checks enforced; students cannot access draft/archived games or `secret_config`; all tests pass.
+- **Main Risks:** Nested IDOR or accidental `secret_config` exposure (mitigated by parent-scoped route bindings and separate `ChallengeStudentResource`).
 
 ---
 

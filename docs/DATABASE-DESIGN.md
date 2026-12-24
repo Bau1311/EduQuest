@@ -1,57 +1,94 @@
-# EduQuest — Conceptual Database Design
+# EduQuest — Database Design
 
-> [!IMPORTANT]
-> This document describes the **initial conceptual domain model** for EduQuest. It is **NOT** a final migration specification. Exact column types, JSON payload schemas, and pivot structures will be finalized during Phase 3 alongside `docs/API-CONTRACT.md`.
-
----
-
-## 1. Core Domain Entities
-
-### Identity & Academic Structure
-- **Users (`users`)**: Platform accounts (`id`, `name`, `email`, `password`, `role` [`string(32)`, default `student`, indexed], `status` [`string(32)`, default `active`, indexed], `last_login_at`, `deleted_at`, timestamps). *(Finalized in Phase 2.)*
-- **Courses (`courses`)**: Academic courses owned by a teacher (`teacher_id -> users.id`), organizing games and enrolled students. *(Phase 3.)*
-
-### Authoring / Game Definition (Data-Driven World)
-- **Games (`games`)**: Top-level escape-room game belonging to a course (`course_id -> courses.id`), with title, description, difficulty, publish status, and settings.
-- **Game Maps (`game_maps`)**: Tilemap asset/layout configuration for a game (`game_id -> games.id`), referencing Tiled JSON or structured grid data.
-- **Rooms (`rooms`)**: Distinct playable spaces within a game (`game_id -> games.id`, `game_map_id -> game_maps.id`), including spawn coordinates and entry rules.
-- **Game Objects (`game_objects`)**: Interactive entities placed in a room (`room_id -> rooms.id`)—e.g., doors, chests, terminals, clues, NPCs—with coordinates, sprite/type, and interaction metadata.
-- **Items (`items`)**: Collectible or usable inventory items defined for a game (`game_id -> games.id`), such as keys, notes, or lab tools.
-- **Quests (`quests`)**: Structured learning/gameplay objectives within a game (`game_id -> games.id`), ordered or branched with completion criteria.
-- **Challenges (`challenges`)**: Educational puzzles or tasks attached to game objects/quests (`game_id -> games.id`, optional `game_object_id`, `quest_id`).
-- **Challenge Questions (`challenge_questions`)**: Individual prompts, options, or puzzle steps within a challenge (`challenge_id -> challenges.id`), including server-side answer keys.
-- **Unlock Rules (`unlock_rules`)**: Data-driven conditions (`game_id -> games.id`) linking a target entity (door, room, object, quest) to prerequisite conditions (e.g., has `item_id`, solved `challenge_id`, completed `quest_id`).
-
-### Runtime / Student Progression (Authoritative State)
-- **Game Sessions (`game_sessions`)**: A student's playthrough instance (`user_id -> users.id`, `game_id -> games.id`), tracking status (`in_progress`, `completed`, `abandoned`), `current_room_id`, start/end timestamps.
-- **Player Progress (`player_progress`)**: Granular state per session (`game_session_id -> game_sessions.id`) tracking unlocked rooms/objects, completed quests, and solved challenges.
-- **Inventory (`inventories` / `session_items`)**: Items currently held or consumed by a student in a session (`game_session_id`, `item_id`, `quantity`, `is_consumed`).
-- **Scores (`scores`)**: Authoritative XP, challenge points, time/hint bonuses, and final score per session (`game_session_id -> game_sessions.id`).
-- **Achievements (`achievements` / `user_achievements`)**: Milestone badges earned by students based on gameplay/learning outcomes.
+> [!NOTE]
+> Identity (`users`) was finalized in Phase 2. Core domain tables (`courses`, `enrollments`, `games`, `rooms`, `game_objects`, `challenges`) are finalized in Phase 3 (ADR 0004). Runtime tables (`game_sessions`, `player_progress`, `inventories`, `scores`, `achievements`, `items`, `quests`, `unlock_rules`) remain conceptual until Phases 5–6.
 
 ---
 
-## 2. Conceptual Relationships
+## 1. Entity-Relationship Diagram (Phase 3 Core)
 
 ```text
-User (Lecturer) ──1:N──> Course ──1:N──> Game
-Game ──1:N──> GameMap ──1:N──> Room ──1:N──> GameObject
-Game ──1:N──> Item
-Game ──1:N──> Quest ──1:N──> Challenge ──1:N──> ChallengeQuestion
-Game ──1:N──> UnlockRule (references target Room/GameObject/Quest + required conditions)
-
-User (Student) ──1:N──> GameSession <──N:1── Game
-GameSession ──1:N──> PlayerProgress
-GameSession ──1:N──> Inventory (SessionItem) ──N:1──> Item
-GameSession ──1:1/N──> Score
-User ──M:N──> Achievement
+users (teacher) ──1:N──> courses ──1:N──> games ──1:N──> rooms ──1:N──> game_objects
+                           │                              │                 │
+                           │1:N                           └──────1:N────────┴──> challenges
+                           v
+                      enrollments <──N:1── users (student)
 ```
 
 ---
 
-## 3. Unresolved Design Decisions (To Be Finalized in Phase 3)
-1. **Course enrollment**: Explicit `course_enrollments` table vs. open access / join-code model for students.
-2. **Map storage format**: Tiled JSON stored in `game_maps.data` (JSON column / file path) vs. normalized tile/layer tables.
-3. **Unlock rule schema**: Polymorphic `target_type`/`target_id` with JSON condition payload vs. normalized `unlock_rule_conditions` table.
-4. **Session replay policy**: Whether students can have multiple completed `game_sessions` per game (best score vs. latest score) or one active session at a time.
-5. **Challenge types**: Exact set of MVP puzzle types (multiple-choice, short code/text, sequence/ordering, item-combination) and how `challenge_questions` stores answer keys.
+## 2. Finalized Tables (Phases 2–3)
+
+### `users` *(Phase 2)*
+- `id` (PK), `name`, `email` (unique), `email_verified_at`, `password`, `role` (`string(32)`, default `student`, indexed), `status` (`string(32)`, default `active`, indexed), `last_login_at`, `remember_token`, `created_at`, `updated_at`, `deleted_at`.
+
+### `courses` *(Phase 3.1)*
+- `id` (PK)
+- `teacher_id` (FK -> `users.id`, `restrictOnDelete`)
+- `code` (`string(32)`, unique)
+- `title` (`string(255)`)
+- `description` (`text`, nullable)
+- `status` (`string(32)`, default `active`: `active` | `archived`)
+- `created_at`, `updated_at`, `deleted_at`
+- **Indexes:** `unique(code)`, `index(teacher_id, status)`
+
+### `enrollments` *(Phase 3.1)*
+- `id` (PK)
+- `course_id` (FK -> `courses.id`, `restrictOnDelete`)
+- `student_id` (FK -> `users.id`, `restrictOnDelete`)
+- `status` (`string(32)`, default `active`: `active` | `inactive` | `removed`)
+- `enrolled_at` (`timestamp`)
+- `created_at`, `updated_at`
+- **Indexes:** `unique(course_id, student_id)`, `index(student_id, status)`
+
+### `games` *(Phase 3.2)*
+- `id` (PK)
+- `course_id` (FK -> `courses.id`, `restrictOnDelete`)
+- `title` (`string(255)`)
+- `description` (`text`, nullable)
+- `status` (`string(32)`, default `draft`: `draft` | `published` | `archived`)
+- `version` (`unsignedInteger`, default `1`)
+- `published_at` (`timestamp`, nullable)
+- `created_at`, `updated_at`, `deleted_at`
+- **Indexes:** `index(course_id, status)`
+
+### `rooms` *(Phase 3.3)*
+- `id` (PK)
+- `game_id` (FK -> `games.id`, `restrictOnDelete`)
+- `name` (`string(255)`)
+- `description` (`text`, nullable)
+- `sort_order` (`unsignedInteger`, default `1`)
+- `layout` (`json`, nullable, max 16 KB, max depth 4)
+- `created_at`, `updated_at`, `deleted_at`
+- **Indexes:** `index(game_id, sort_order)`
+
+### `game_objects` *(Phase 3.3)*
+- `id` (PK)
+- `room_id` (FK -> `rooms.id`, `restrictOnDelete`)
+- `type` (`string(32)`, indexed: `door`, `chest`, `key`, `note`, `book`, `switch`, `npc`, `terminal`, `prop`)
+- `name` (`string(255)`)
+- `x` (`integer`, default `0`), `y` (`integer`, default `0`)
+- `sort_order` (`unsignedInteger`, default `1`)
+- `config` (`json`, nullable, max 16 KB, max depth 4)
+- `created_at`, `updated_at`, `deleted_at`
+- **Indexes:** `index(room_id, sort_order)`, `index(type)`
+
+### `challenges` *(Phase 3.3)*
+- `id` (PK)
+- `room_id` (FK -> `rooms.id`, `restrictOnDelete`)
+- `game_object_id` (FK -> `game_objects.id`, nullable, `nullOnDelete`)
+- `type` (`string(32)`, indexed: `multiple_choice`, `text_answer`, `code_cipher`, `sequence_order`, `item_interaction`)
+- `title` (`string(255)`)
+- `description` (`text`, nullable)
+- `public_config` (`json`, max 16 KB, max depth 4 — prompt, options, hints)
+- `secret_config` (`json`, max 16 KB, max depth 4 — answer keys, validation rules; never exposed to students)
+- `sort_order` (`unsignedInteger`, default `1`)
+- `status` (`string(32)`, default `active`: `active` | `inactive`)
+- `created_at`, `updated_at`, `deleted_at`
+- **Indexes:** `index(room_id, sort_order)`, `index(type, status)`
+
+---
+
+## 3. Deferred Domain Entities (Phases 5–6)
+- `items`, `quests`, `unlock_rules`, `game_sessions`, `player_progress`, `inventories`, `scores`, `achievements` remain conceptual until Phase 5–6.
+- Unresolved for Phase 5–6: Tiled JSON map storage format, polymorphic unlock rule schema, and session replay policy.
