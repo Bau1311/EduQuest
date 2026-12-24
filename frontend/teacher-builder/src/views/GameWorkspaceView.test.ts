@@ -62,7 +62,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
           { status: 200 },
         ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -106,7 +106,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
           status: 403,
         }),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }));
 
     const router = createAppRouter(true);
     await router.push('/games/99');

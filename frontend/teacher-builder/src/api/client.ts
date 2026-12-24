@@ -48,6 +48,7 @@ export class ApiClient {
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
+    signal?: AbortSignal,
   ): Promise<T> {
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -66,6 +67,7 @@ export class ApiClient {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
 
     if (!response.ok) {
@@ -100,8 +102,8 @@ export class ApiClient {
     return (await response.json()) as T;
   }
 
-  get<T>(path: string): Promise<T> {
-    return this.request<T>('GET', path);
+  get<T>(path: string, signal?: AbortSignal): Promise<T> {
+    return this.request<T>('GET', path, undefined, signal);
   }
 
   post<T>(path: string, body?: unknown): Promise<T> {

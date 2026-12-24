@@ -54,16 +54,16 @@ async function loadCourseData(): Promise<void> {
   try {
     const [courseRes, enrollRes, gamesRes] = await Promise.all([
       coursesApi.get(courseId.value),
-      coursesApi.listEnrollments(courseId.value, 1),
-      gamesApi.listByCourse(courseId.value, 1),
+      coursesApi.listEnrollments(courseId.value),
+      gamesApi.listByCourse(courseId.value),
     ]);
 
     course.value = courseRes.data;
     editForm.code = courseRes.data.code;
     editForm.title = courseRes.data.title;
     editForm.description = courseRes.data.description ?? '';
-    enrollments.value = enrollRes.data;
-    games.value = gamesRes.data;
+    enrollments.value = enrollRes;
+    games.value = gamesRes;
   } catch (err) {
     loadError.value =
       err instanceof ApiClientError ? err.message : 'Unable to load course details.';

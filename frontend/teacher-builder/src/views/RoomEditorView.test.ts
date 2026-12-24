@@ -79,8 +79,7 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
           { status: 200 },
         ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -107,6 +106,8 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
 
     const wrapper = mount(RoomEditorView, { global: { plugins: [router] } });
     await flushPromises();
+    expect(wrapper.text()).toContain('Challenge authoring is unavailable');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
 
     // Unsafe script in config is rejected client-side
     await wrapper.find('input[aria-label="Object Name"]').setValue('Bad Door');

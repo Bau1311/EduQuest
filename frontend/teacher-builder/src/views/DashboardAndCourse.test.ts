@@ -46,10 +46,39 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
     vi.restoreAllMocks();
   });
 
+  it('includes later pages in dashboard totals and course search', async () => {
+    function page(data: object[], current_page: number, total: number): Response {
+      return Response.json({ data, meta: { current_page, last_page: 2, per_page: 2, total } });
+    }
+
+    const firstCourse = { id: 1, code: 'CS101', title: 'Algorithms', status: 'active' };
+    const laterCourse = { id: 2, code: 'BIO202', title: 'Biology', status: 'archived' };
+    fetchMock
+      .mockResolvedValueOnce(page([firstCourse], 1, 2))
+      .mockResolvedValueOnce(page([{ id: 10, status: 'draft' }], 1, 2))
+      .mockResolvedValueOnce(page([laterCourse], 2, 2))
+      .mockResolvedValueOnce(page([{ id: 11, status: 'published' }], 2, 2));
+
+    const router = createAppRouter(true);
+    await router.push('/');
+    const wrapper = mount(DashboardView, { global: { plugins: [router] } });
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="stat-courses"]').text()).toBe('2');
+    expect(wrapper.get('[data-testid="stat-games"]').text()).toBe('2');
+    expect(wrapper.get('[data-testid="stat-drafts"]').text()).toBe('1');
+    expect(wrapper.get('[data-testid="stat-published"]').text()).toBe('1');
+    await wrapper.get('input[type="search"]').setValue('BIO202');
+    await wrapper.get('select[aria-label="Filter by status"]').setValue('archived');
+    expect(wrapper.text()).toContain('Biology');
+    expect(wrapper.text()).not.toContain('Algorithms');
+    wrapper.unmount();
+  });
+
   it('renders dashboard with real course/game stats and empty state', async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }));
 
     const router = createAppRouter(true);
     await router.push('/');
@@ -64,8 +93,8 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
 
   it('creates a course and maps 422 validation errors from backend', async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -124,7 +153,7 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
           status: 403,
         }),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }));
 
     const router = createAppRouter(true);
     await router.push('/');
@@ -155,8 +184,8 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
           { status: 200 },
         ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({

@@ -55,11 +55,11 @@ async function loadDashboard(): Promise<void> {
 
   try {
     const [coursesRes, gamesRes] = await Promise.all([
-      coursesApi.list(1),
-      gamesApi.listAll(1),
+      coursesApi.list(),
+      gamesApi.listAll(),
     ]);
-    courses.value = coursesRes.data;
-    games.value = gamesRes.data;
+    courses.value = coursesRes;
+    games.value = gamesRes;
   } catch (err) {
     loadError.value =
       err instanceof ApiClientError ? err.message : 'Failed to load dashboard data.';
@@ -84,7 +84,7 @@ async function handleCreateCourse(): Promise<void> {
       title: newCourse.title.trim(),
       description: newCourse.description.trim() || null,
     });
-    courses.value = [res.data, ...courses.value];
+    courses.value = [res.data, ...courses.value.filter((course) => course.id !== res.data.id)];
     newCourse.code = '';
     newCourse.title = '';
     newCourse.description = '';
@@ -133,7 +133,7 @@ onMounted(() => {
         </button>
       </section>
 
-      <section class="stats-grid" aria-label="Dashboard Summary">
+      <section v-if="!loading && !loadError" class="stats-grid" aria-label="Dashboard Summary">
         <div class="stat-card">
           <span class="stat-label">Owned Courses</span>
           <strong class="stat-value" data-testid="stat-courses">{{ stats.totalCourses }}</strong>

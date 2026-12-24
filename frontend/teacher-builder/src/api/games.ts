@@ -1,17 +1,18 @@
 import { apiClient } from './client';
+import { getAllPages } from './pagination';
 import type { ApiResponse, Game, GamePayload } from '../types/api';
 
 export const gamesApi = {
-  listAll(page = 1): Promise<ApiResponse<Game[]>> {
-    return apiClient.get<ApiResponse<Game[]>>(`/games?page=${page}`);
+  listAll(signal?: AbortSignal): Promise<Game[]> {
+    return getAllPages('/games', signal);
   },
 
-  listByCourse(courseId: number, page = 1): Promise<ApiResponse<Game[]>> {
-    return apiClient.get<ApiResponse<Game[]>>(`/courses/${courseId}/games?page=${page}`);
+  listByCourse(courseId: number, signal?: AbortSignal): Promise<Game[]> {
+    return getAllPages(`/courses/${courseId}/games`, signal);
   },
 
-  get(gameId: number): Promise<ApiResponse<Game>> {
-    return apiClient.get<ApiResponse<Game>>(`/games/${gameId}`);
+  get(gameId: number, signal?: AbortSignal): Promise<ApiResponse<Game>> {
+    return apiClient.get<ApiResponse<Game>>(`/games/${gameId}`, signal);
   },
 
   create(courseId: number, payload: GamePayload): Promise<ApiResponse<Game>> {

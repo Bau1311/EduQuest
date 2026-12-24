@@ -42,7 +42,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders structural preview without exposing secret_config and publishes game', async () => {
+  it('renders structural preview without fetching challenge author data and publishes game', async () => {
     fetchMock
       .mockResolvedValueOnce(
         new Response(
@@ -77,6 +77,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
                 updated_at: null,
               },
             ],
+            meta: { current_page: 1, last_page: 1, per_page: 25, total: 1 },
           }),
           { status: 200 },
         ),
@@ -98,29 +99,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
                 updated_at: null,
               },
             ],
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            data: [
-              {
-                id: 41,
-                room_id: 3,
-                game_object_id: 12,
-                type: 'multiple_choice',
-                title: 'Binary Quiz',
-                description: null,
-                public_config: { prompt: 'What is 1010?' },
-                secret_config: { correct_answer: 'TOP_SECRET_10' },
-                sort_order: 1,
-                status: 'active',
-                created_at: null,
-                updated_at: null,
-              },
-            ],
+            meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 },
           }),
           { status: 200 },
         ),
@@ -153,8 +132,8 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
 
     expect(wrapper.text()).toContain('Entry Hall');
     expect(wrapper.text()).toContain('North Door');
-    expect(wrapper.text()).toContain('What is 1010?');
-    expect(wrapper.text()).not.toContain('TOP_SECRET_10');
+    expect(wrapper.text()).toContain('Challenge previews are unavailable');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
 
     await wrapper.find('[data-testid="preview-publish-btn"]').trigger('click');
     await wrapper.find('.dialog-box .btn-danger').trigger('click');

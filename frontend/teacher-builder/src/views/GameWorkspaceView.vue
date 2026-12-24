@@ -48,12 +48,12 @@ async function loadGameWorkspace(): Promise<void> {
   try {
     const [gameRes, roomsRes] = await Promise.all([
       gamesApi.get(gameId.value),
-      roomsApi.list(gameId.value, 1),
+      roomsApi.list(gameId.value),
     ]);
     game.value = gameRes.data;
     editForm.title = gameRes.data.title;
     editForm.description = gameRes.data.description ?? '';
-    rooms.value = roomsRes.data;
+    rooms.value = roomsRes;
   } catch (err) {
     loadError.value =
       err instanceof ApiClientError ? err.message : 'Unable to load game workspace.';

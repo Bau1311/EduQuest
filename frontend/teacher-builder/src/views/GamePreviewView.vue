@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { challengesApi } from '../api/challenges';
 import { ApiClientError } from '../api/client';
 import { gamesApi } from '../api/games';
 import { objectsApi } from '../api/objects';
@@ -10,12 +9,11 @@ import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import StatusBadge from '../components/StatusBadge.vue';
-import type { ChallengeAuthor, Game, GameObject, Room } from '../types/api';
+import type { Game, GameObject, Room } from '../types/api';
 
 interface RoomPreview {
   room: Room;
   objects: GameObject[];
-  challenges: ChallengeAuthor[];
 }
 
 const route = useRoute();
@@ -33,9 +31,6 @@ const publishMessage = ref<string | null>(null);
 const totalObjects = computed(() =>
   roomPreviews.value.reduce((sum, rp) => sum + rp.objects.length, 0),
 );
-const totalChallenges = computed(() =>
-  roomPreviews.value.reduce((sum, rp) => sum + rp.challenges.length, 0),
-);
 
 async function loadPreview(): Promise<void> {
   loading.value = true;
@@ -44,22 +39,12 @@ async function loadPreview(): Promise<void> {
   try {
     const [gameRes, roomsRes] = await Promise.all([
       gamesApi.get(gameId.value),
-      roomsApi.list(gameId.value, 1),
+      roomsApi.list(gameId.value),
     ]);
     game.value = gameRes.data;
 
     const details = await Promise.all(
-      roomsRes.data.map(async (room) => {
-        const [objRes, chRes] = await Promise.all([
-          objectsApi.list(room.id, 1),
-          challengesApi.list(room.id, 1),
-        ]);
-        return {
-          room,
-          objects: objRes.data,
-          challenges: chRes.data,
-        };
-      }),
+      roomsRes.map(async (room) => ({ room, objects: await objectsApi.list(room.id) })),
     );
     roomPreviews.value = details;
   } catch (err) {
@@ -134,8 +119,8 @@ onMounted(() => {
         <div class="summary-row">
           <span><strong>Rooms:</strong> {{ roomPreviews.length }}</span>
           <span><strong>Objects:</strong> {{ totalObjects }}</span>
-          <span><strong>Challenges:</strong> {{ totalChallenges }}</span>
         </div>
+        <p class="note">Challenge previews are unavailable pending a response that protects existing answers.</p>
 
         <p v-if="roomPreviews.length === 0" class="warn-banner">
           This game has no rooms yet. Add at least one room before publishing.
@@ -152,18 +137,6 @@ onMounted(() => {
             <ul v-if="item.objects.length > 0">
               <li v-for="obj in item.objects" :key="obj.id">
                 {{ obj.name }} (<code>{{ obj.type }}</code> at {{ obj.x }}, {{ obj.y }})
-              </li>
-            </ul>
-            <p v-else class="meta-text">None</p>
-          </div>
-          <div>
-            <h3>Challenges ({{ item.challenges.length }})</h3>
-            <ul v-if="item.challenges.length > 0">
-              <li v-for="ch in item.challenges" :key="ch.id">
-                <strong>{{ ch.title }}</strong> (<code>{{ ch.type }}</code>)
-                <div class="meta-text">
-                  Public prompt: {{ ch.public_config.prompt ?? JSON.stringify(ch.public_config) }}
-                </div>
               </li>
             </ul>
             <p v-else class="meta-text">None</p>
