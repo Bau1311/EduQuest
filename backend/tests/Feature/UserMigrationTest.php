@@ -12,6 +12,11 @@ class UserMigrationTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function beginDatabaseTransaction(): void
+    {
+        // DDL statements in migration rollback tests cause implicit commits in MySQL.
+    }
+
     public function test_users_table_has_phase_2_columns(): void
     {
         $this->assertTrue(Schema::hasColumns('users', [

@@ -12,6 +12,11 @@ class Phase6MigrationRollbackTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function beginDatabaseTransaction(): void
+    {
+        // DDL statements in migration rollback tests cause implicit commits in MySQL.
+    }
+
     public function test_phase_6_migrations_roll_back_and_reapply_cleanly(): void
     {
         $migrations = [
