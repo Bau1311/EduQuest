@@ -37,7 +37,7 @@ EduQuest is a data-driven educational escape-room platform composed of three dec
 ### 2.2 Teacher Builder (`frontend/teacher-builder/`)
 - **Technology:** Vue 3 + TypeScript.
 - **Responsibilities:**
-  - Provide lecturer workflows for managing courses, escape-room games, maps/rooms, interactive objects, items, quests, challenges, and unlock rules.
+  - Provide teacher workflows for managing courses, escape-room games, maps/rooms, interactive objects, items, quests, challenges, and unlock rules.
   - Publish/unpublish games and review student completion results and scores.
   - Consume the same domain definitions and API contract as the Game Client.
 
@@ -45,7 +45,7 @@ EduQuest is a data-driven educational escape-room platform composed of three dec
 - **Technology:** PHP, Laravel, Laravel Sanctum, Eloquent ORM.
 - **Responsibilities:**
   - Serve the versioned `/api/v1/` REST API.
-  - Enforce authentication (Sanctum) and role-based authorization (`student`, `lecturer`, `admin`).
+  - Enforce authentication (Sanctum Bearer Tokens) and role-based authorization (`student`, `teacher`, `admin`) via `EnsureUserIsActive`, `EnsureRole`, and Laravel Policies.
   - Validate all requests and execute authoritative game logic inside dedicated engines.
   - Persist state atomically in MySQL via database transactions.
 
@@ -91,4 +91,5 @@ All game rules live once in `backend/app/Engines/` (or `Services/`)—never dupl
 ## 7. Security Boundaries
 - **Trust Boundary:** Everything running in the browser (Phaser & Vue) is untrusted.
 - Client-submitted scores, XP, unlock flags, or inventory mutations are rejected by design; the server computes all outcomes from validated actions and persisted state.
-- Lecturers can only mutate their own courses/games; students can only mutate their own active sessions.
+- Teachers can only mutate their own courses/games; students can only mutate their own active sessions.
+- Authentication tokens are kept in application memory only (never `localStorage` or `sessionStorage`).

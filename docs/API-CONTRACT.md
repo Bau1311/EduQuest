@@ -8,7 +8,7 @@
 ## 1. API Design Principles
 - **Base Prefix:** `/api/v1`
 - **Protocol:** REST over HTTPS, JSON request and response bodies.
-- **Authentication:** Laravel Sanctum (`Authorization: Bearer <token>` or SPA cookie session, to be finalized in Phase 2).
+- **Authentication:** Laravel Sanctum Personal Access Tokens (`Authorization: Bearer <token>`, 8-hour / 480-minute lifetime, named `game-client` or `teacher-builder`). SPA cookie auth is not used in the MVP.
 - **Content-Type:** `application/json`, `Accept: application/json`.
 
 ### Standard Response Envelopes
@@ -34,11 +34,15 @@
 
 ## 2. Proposed Endpoint Groups
 
-### 2.1 Authentication *(Proposed — Phase 2)*
-- `POST /api/v1/auth/register` — Register user (if self-registration is enabled)
-- `POST /api/v1/auth/login` — Authenticate and issue Sanctum token/session
-- `POST /api/v1/auth/logout` — Revoke current token/session
-- `GET /api/v1/auth/me` — Get authenticated user profile and role
+### 2.1 Authentication & Account Management *(Phase 2)*
+- `POST /api/v1/auth/login` — Authenticate (`email`, `password`, `device_name`) and issue named Sanctum Bearer token (`401 INVALID_CREDENTIALS`, `403 ACCOUNT_INACTIVE`, `429` rate limit)
+- `POST /api/v1/auth/logout` — Revoke current Sanctum access token (`auth:sanctum`)
+- `GET /api/v1/auth/me` — Get authenticated user profile, role, and status (`auth:sanctum`, `active`)
+- `POST /api/v1/auth/password/forgot` — Issue one-time password reset token via Laravel password broker
+- `POST /api/v1/auth/password/reset` — Reset password with valid token and revoke all active Sanctum tokens
+- `POST /api/v1/admin/users` — Provision student or teacher account (`admin` only)
+- `PATCH /api/v1/admin/users/{user}/role` — Assign user role (`admin` only)
+- `PATCH /api/v1/admin/users/{user}/status` — Activate, deactivate, or suspend user (`admin` only; revokes tokens on non-active)
 
 ### 2.2 Games *(Proposed — Phase 3/4)*
 - `GET /api/v1/games` — List games (students: published/enrolled; lecturers: owned)

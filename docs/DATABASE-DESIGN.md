@@ -8,9 +8,8 @@
 ## 1. Core Domain Entities
 
 ### Identity & Academic Structure
-- **Users (`users`)**: Platform accounts (`id`, `name`, `email`, `password`, timestamps).
-- **Roles (`roles` / `role_user` or role column)**: Access roles (`student`, `lecturer`, `admin`).
-- **Courses (`courses`)**: Academic courses owned by a lecturer (`lecturer_id -> users.id`), organizing games and enrolled students.
+- **Users (`users`)**: Platform accounts (`id`, `name`, `email`, `password`, `role` [`string(32)`, default `student`, indexed], `status` [`string(32)`, default `active`, indexed], `last_login_at`, `deleted_at`, timestamps). *(Finalized in Phase 2.)*
+- **Courses (`courses`)**: Academic courses owned by a teacher (`teacher_id -> users.id`), organizing games and enrolled students. *(Phase 3.)*
 
 ### Authoring / Game Definition (Data-Driven World)
 - **Games (`games`)**: Top-level escape-room game belonging to a course (`course_id -> courses.id`), with title, description, difficulty, publish status, and settings.
@@ -51,9 +50,8 @@ User ──M:N──> Achievement
 ---
 
 ## 3. Unresolved Design Decisions (To Be Finalized in Phase 3)
-1. **Role representation**: Single `role` enum column on `users` vs. many-to-many `roles`/`role_user` tables (if users can hold multiple roles).
-2. **Course enrollment**: Explicit `course_enrollments` table vs. open access / join-code model for students.
-3. **Map storage format**: Tiled JSON stored in `game_maps.data` (JSON column / file path) vs. normalized tile/layer tables.
-4. **Unlock rule schema**: Polymorphic `target_type`/`target_id` with JSON condition payload vs. normalized `unlock_rule_conditions` table.
-5. **Session replay policy**: Whether students can have multiple completed `game_sessions` per game (best score vs. latest score) or one active session at a time.
-6. **Challenge types**: Exact set of MVP puzzle types (multiple-choice, short code/text, sequence/ordering, item-combination) and how `challenge_questions` stores answer keys.
+1. **Course enrollment**: Explicit `course_enrollments` table vs. open access / join-code model for students.
+2. **Map storage format**: Tiled JSON stored in `game_maps.data` (JSON column / file path) vs. normalized tile/layer tables.
+3. **Unlock rule schema**: Polymorphic `target_type`/`target_id` with JSON condition payload vs. normalized `unlock_rule_conditions` table.
+4. **Session replay policy**: Whether students can have multiple completed `game_sessions` per game (best score vs. latest score) or one active session at a time.
+5. **Challenge types**: Exact set of MVP puzzle types (multiple-choice, short code/text, sequence/ordering, item-combination) and how `challenge_questions` stores answer keys.

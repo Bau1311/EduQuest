@@ -19,11 +19,11 @@
 ---
 
 ## Phase 2: Authentication and Authorization
-- **Goal:** Implement Laravel Sanctum authentication and role-based access control (`student`, `lecturer`, `admin`).
+- **Goal:** Implement Laravel Sanctum Bearer Token authentication, `users.role` / `users.status` lifecycle, RBAC middleware & Policies, admin user provisioning, password reset foundation, and in-memory frontend auth.
 - **Dependencies:** Phase 1.
-- **Expected Deliverables:** Auth endpoints, user/role migrations, Policies, auth tests, and login flows in both frontends.
-- **Acceptance Criteria:** Unauthenticated requests return `401`; unauthorized role actions return `403`; auth feature tests pass.
-- **Main Risks:** Token/cookie CORS misconfiguration between local frontend ports and Laravel.
+- **Expected Deliverables:** ADRs `0002` & `0003`, `users` migration, `UserRole`/`UserStatus` enums, `/api/v1/auth/*` & `/api/v1/admin/users/*` endpoints, `EnsureUserIsActive` & `EnsureRole` middleware, Policies, auth/RBAC tests, and frontend login/token-in-memory flows.
+- **Acceptance Criteria:** Unauthenticated requests return `401`; unauthorized role or inactive-account actions return `403`; token expiration/revocation and rate limiting are verified by automated tests.
+- **Main Risks:** Token persistence anti-patterns in browser storage (mitigated by strict in-memory token policy) or CORS misconfiguration across ports `5173`/`5174`.
 
 ---
 
