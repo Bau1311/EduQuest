@@ -9,6 +9,7 @@ use App\Models\GameObject;
 use App\Models\GameSession;
 use App\Models\SessionInventoryItem;
 use App\Models\SessionUnlock;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class InventoryEngine
@@ -49,7 +50,16 @@ class InventoryEngine
             $item->quantity = 1;
             $item->is_consumed = false;
             $item->acquired_at = now();
-            $item->save();
+            try {
+                $item->save();
+            } catch (UniqueConstraintViolationException) {
+                $existingItem = SessionInventoryItem::query()
+                    ->where('game_session_id', $session->id)
+                    ->where('game_object_id', $object->id)
+                    ->firstOrFail();
+
+                return ['item' => $existingItem, 'newly_collected' => false];
+            }
 
             return ['item' => $item, 'newly_collected' => true];
         });

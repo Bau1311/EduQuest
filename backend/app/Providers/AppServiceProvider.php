@@ -26,6 +26,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($email.'|'.$request->ip());
         });
 
+        RateLimiter::for('gameplay', function (Request $request): Limit {
+            $userKey = $request->user()?->getAuthIdentifier() ?? $request->ip();
+
+            return Limit::perMinute(60)->by('gameplay:'.$userKey);
+        });
+
         ResetPassword::createUrlUsing(function (User $user, string $token): string {
             $baseUrl = rtrim((string) env('FRONTEND_BUILDER_URL', 'http://localhost:5174'), '/');
 

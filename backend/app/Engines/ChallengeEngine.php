@@ -16,6 +16,7 @@ use App\Models\Challenge;
 use App\Models\ChallengeAttempt;
 use App\Models\ChallengeCompletion;
 use App\Models\GameSession;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -102,7 +103,36 @@ class ChallengeEngine
             $attempt->submitted_answer = ['value' => $submittedAnswer];
             $attempt->is_correct = $isCorrect;
             $attempt->attempt_number = $priorCount + 1;
-            $attempt->save();
+            try {
+                $attempt->save();
+            } catch (UniqueConstraintViolationException) {
+                $existing = ChallengeAttempt::query()
+                    ->where('game_session_id', $lockedSession->id)
+                    ->where('idempotency_key', $idempotencyKey)
+                    ->firstOrFail();
+
+                $alreadyCompleted = ChallengeCompletion::query()
+                    ->where('game_session_id', $lockedSession->id)
+                    ->where('challenge_id', $challenge->id)
+                    ->exists();
+
+                return [
+                    'attempt' => $existing,
+                    'is_correct' => $existing->is_correct,
+                    'is_completed' => $alreadyCompleted,
+                    'newly_completed' => false,
+                    'score_awarded' => 0,
+                    'xp_awarded' => 0,
+                    'attempts_count' => ChallengeAttempt::query()
+                        ->where('game_session_id', $lockedSession->id)
+                        ->where('challenge_id', $challenge->id)
+                        ->count(),
+                    'feedback' => $existing->is_correct
+                        ? 'Challenge completed.'
+                        : 'Incorrect answer. Please try again.',
+                    'session' => $lockedSession->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']),
+                ];
+            }
 
             $newlyCompleted = false;
             $scoreAwarded = 0;

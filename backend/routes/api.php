@@ -58,13 +58,16 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/sessions', [GameSessionController::class, 'index']);
     Route::get('/sessions/{session}', [GameSessionController::class, 'show']);
     Route::post('/sessions/{session}/abandon', [GameSessionController::class, 'abandon']);
-    Route::post('/sessions/{session}/complete', [GameSessionController::class, 'complete']);
     Route::get('/sessions/{session}/results', [GameSessionController::class, 'results']);
-    Route::post('/sessions/{session}/challenges/{challenge}/submit', [ChallengeSubmissionController::class, 'store']);
-    Route::post('/sessions/{session}/interact', [GameplayController::class, 'interact']);
     Route::get('/sessions/{session}/inventory', [GameplayController::class, 'inventory']);
-    Route::post('/sessions/{session}/inventory/{item}/use', [GameplayController::class, 'useItem']);
     Route::post('/sessions/{session}/rooms/{room}/enter', [GameplayController::class, 'enterRoom']);
+
+    Route::middleware('throttle:gameplay')->group(function (): void {
+        Route::post('/sessions/{session}/challenges/{challenge}/submit', [ChallengeSubmissionController::class, 'store']);
+        Route::post('/sessions/{session}/interact', [GameplayController::class, 'interact']);
+        Route::post('/sessions/{session}/inventory/{item}/use', [GameplayController::class, 'useItem']);
+        Route::post('/sessions/{session}/complete', [GameSessionController::class, 'complete']);
+    });
 
     Route::middleware('role:teacher,admin')->group(function (): void {
         Route::post('/courses', [CourseController::class, 'store']);
