@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\CourseController;
 use App\Http\Controllers\Api\V1\EnrollmentController;
 use App\Http\Controllers\Api\V1\GameController;
 use App\Http\Controllers\Api\V1\GameObjectController;
+use App\Http\Controllers\Api\V1\GameSessionController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\RoomController;
 use Illuminate\Http\JsonResponse;
@@ -50,6 +51,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/rooms/{room}/objects', [GameObjectController::class, 'index']);
     Route::get('/rooms/{room}/challenges', [ChallengeController::class, 'index']);
     Route::get('/rooms/{room}/challenges/{challenge}', [ChallengeController::class, 'show']);
+
+    Route::post('/games/{game}/sessions', [GameSessionController::class, 'store']);
+    Route::get('/sessions', [GameSessionController::class, 'index']);
+    Route::get('/sessions/{session}', [GameSessionController::class, 'show']);
+    Route::post('/sessions/{session}/abandon', [GameSessionController::class, 'abandon']);
 
     Route::middleware('role:teacher,admin')->group(function (): void {
         Route::post('/courses', [CourseController::class, 'store']);
