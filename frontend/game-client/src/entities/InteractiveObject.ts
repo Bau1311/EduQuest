@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
-import { ASSET_KEYS, getTextureKeyForObjectType } from '../assets/assets';
+import {
+  ASSET_KEYS,
+  getTextureKeyForObjectType,
+  resolveTextureKey,
+} from '../assets/assets';
 import { isObjectSolid } from '../systems/CollisionRules';
 import type { GameObjectData } from '../types/api';
 
@@ -12,7 +16,8 @@ export class InteractiveObject {
 
   constructor(scene: Phaser.Scene, data: GameObjectData) {
     this.data = data;
-    const textureKey = getTextureKeyForObjectType(data.type);
+    const preferredKey = getTextureKeyForObjectType(data.type);
+    const textureKey = resolveTextureKey(scene, preferredKey, ASSET_KEYS.OBJECT_FALLBACK);
     this.isFallback = textureKey === ASSET_KEYS.OBJECT_FALLBACK;
     this.isSolid = isObjectSolid(data);
 

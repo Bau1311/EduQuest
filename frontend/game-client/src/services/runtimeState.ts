@@ -18,6 +18,8 @@ export interface RuntimeUiState {
   inventory: SessionInventoryItemData[];
   selectedInventoryItemId: string | null;
   isInventoryOpen: boolean;
+  isQuestLogOpen: boolean;
+  actionStatusMessage: string | null;
   errorMessage: string | null;
 }
 
@@ -35,6 +37,8 @@ class RuntimeStateService {
     inventory: [],
     selectedInventoryItemId: null,
     isInventoryOpen: false,
+    isQuestLogOpen: false,
+    actionStatusMessage: null,
     errorMessage: null,
   };
 
@@ -57,7 +61,8 @@ class RuntimeStateService {
       this.state.isPaused ||
       this.state.activeChallenge !== null ||
       this.state.activeObjectNotice !== null ||
-      this.state.isInventoryOpen
+      this.state.isInventoryOpen ||
+      this.state.isQuestLogOpen
     );
   }
 
@@ -87,6 +92,8 @@ class RuntimeStateService {
       inventory: session?.inventory_items ?? [],
       selectedInventoryItemId: null,
       isInventoryOpen: false,
+      isQuestLogOpen: false,
+      actionStatusMessage: null,
       errorMessage: null,
     };
     this.notify();
@@ -139,7 +146,28 @@ class RuntimeStateService {
   }
 
   setInventoryOpen(open: boolean): void {
-    this.state = { ...this.state, isInventoryOpen: open };
+    this.state = {
+      ...this.state,
+      isInventoryOpen: open,
+      isQuestLogOpen: open ? false : this.state.isQuestLogOpen,
+    };
+    this.notify();
+  }
+
+  setQuestLogOpen(open: boolean): void {
+    this.state = {
+      ...this.state,
+      isQuestLogOpen: open,
+      isInventoryOpen: open ? false : this.state.isInventoryOpen,
+    };
+    this.notify();
+  }
+
+  setActionStatus(message: string | null): void {
+    if (this.state.actionStatusMessage === message) {
+      return;
+    }
+    this.state = { ...this.state, actionStatusMessage: message };
     this.notify();
   }
 

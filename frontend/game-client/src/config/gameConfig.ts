@@ -10,6 +10,7 @@ export function createGameConfig(parent: string | HTMLElement): Phaser.Types.Cor
     parent,
     width: 960,
     height: 540,
+    pixelArt: true,
     backgroundColor: '#0f172a',
     scale: {
       mode: Phaser.Scale.FIT,

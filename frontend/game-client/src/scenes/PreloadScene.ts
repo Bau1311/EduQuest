@@ -1,6 +1,10 @@
 import Phaser from 'phaser';
 import { ApiClientError, isAbortError } from '../api/client';
-import { ASSET_MANIFEST, generatePlaceholderTextures } from '../assets/assets';
+import {
+  ASSET_MANIFEST,
+  generatePlaceholderTextures,
+  queueManifestAssets,
+} from '../assets/assets';
 import { gameDataService } from '../services/gameDataService';
 import { gameplaySessionService } from '../services/gameplaySessionService';
 import { runtimeState } from '../services/runtimeState';
@@ -65,16 +69,7 @@ export class PreloadScene extends Phaser.Scene {
       this.game.events.emit('exit-to-launcher');
     });
 
-    for (const entry of ASSET_MANIFEST) {
-      if (!entry.path.startsWith('/')) {
-        continue;
-      }
-      this.load.image(entry.key, entry.path);
-    }
-
-    this.load.on('loaderror', () => {
-      runtimeState.setError('Failed to load one or more game assets.');
-    });
+    queueManifestAssets(this, ASSET_MANIFEST);
   }
 
   create(): void {

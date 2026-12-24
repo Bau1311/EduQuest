@@ -95,18 +95,30 @@ export class ChallengeModal {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       submitBtn.disabled = true;
+      feedback.textContent = 'Submitting answer...';
+      feedback.style.color = '#cbd5e1';
+      const submittedChallengeId = challenge.id;
+
       try {
         const result = await this.adapter.submit(challenge, {
           challengeId: challenge.id,
           answer: getAnswer(),
         });
+        if (this.activeChallengeId !== submittedChallengeId) {
+          return;
+        }
         feedback.textContent = result.message;
-        feedback.style.color = result.status === 'rejected' ? '#fca5a5' : '#93c5fd';
+        feedback.style.color = result.status === 'rejected' ? '#fca5a5' : '#86efac';
       } catch {
-        feedback.textContent = 'Submission failed due to a server error.';
+        if (this.activeChallengeId !== submittedChallengeId) {
+          return;
+        }
+        feedback.textContent = 'Submission failed due to a server error. Your answer was preserved — try again.';
         feedback.style.color = '#fca5a5';
       } finally {
-        submitBtn.disabled = false;
+        if (this.activeChallengeId === submittedChallengeId) {
+          submitBtn.disabled = false;
+        }
       }
     });
 

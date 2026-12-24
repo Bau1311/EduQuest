@@ -148,4 +148,82 @@ describe('Phase 5.5: GameLauncherOverlay & HudOverlays', () => {
 
     overlays.destroy();
   });
+
+  it('renders Quest Tracker with authoritative solved/pending status and toggles cleanly with Inventory', () => {
+    const container = document.createElement('div');
+    const overlays = new HudOverlays(container, vi.fn());
+
+    runtimeState.setBundle(
+      {
+        game: {
+          id: 1,
+          course_id: 1,
+          title: 'Lab Escape',
+          description: null,
+          status: 'published',
+          version: 1,
+          published_at: null,
+        },
+        rooms: [
+          {
+            room: { id: 10, game_id: 1, name: 'Atrium', description: null, sort_order: 1, layout: null },
+            objects: [],
+            challenges: [
+              {
+                id: 100,
+                room_id: 10,
+                game_object_id: null,
+                type: 'text_answer',
+                title: 'Unlock Terminal',
+                description: null,
+                public_config: { prompt: 'Enter code' },
+                sort_order: 1,
+                status: 'active',
+              },
+              {
+                id: 101,
+                room_id: 10,
+                game_object_id: null,
+                type: 'multiple_choice',
+                title: 'Inspect Plaque',
+                description: null,
+                public_config: { prompt: 'Pick one', options: ['A', 'B'] },
+                sort_order: 2,
+                status: 'active',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 50,
+        user_id: 1,
+        game_id: 1,
+        current_room_id: 10,
+        status: 'active',
+        total_score: 120,
+        total_xp: 60,
+        started_at: null,
+        expires_at: null,
+        completed_at: null,
+        completed_challenge_ids: [100],
+        inventory_items: [],
+        unlocks: [],
+        rewards: [],
+      },
+    );
+
+    runtimeState.setQuestLogOpen(true);
+    expect(container.querySelector('[data-testid="quest-tracker"]')).not.toBeNull();
+    expect(container.textContent).toContain('[Solved] Unlock Terminal');
+    expect(container.textContent).toContain('[Pending] Inspect Plaque');
+    expect(container.textContent).toContain('Score: 120 | XP: 60');
+
+    // Opening inventory closes quest tracker automatically
+    runtimeState.setInventoryOpen(true);
+    expect(runtimeState.getState().isQuestLogOpen).toBe(false);
+    expect(container.querySelector('[data-testid="inventory-drawer"]')).not.toBeNull();
+
+    overlays.destroy();
+  });
 });
