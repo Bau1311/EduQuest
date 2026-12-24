@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ChallengeController;
 use App\Http\Controllers\Api\V1\CourseController;
 use App\Http\Controllers\Api\V1\EnrollmentController;
 use App\Http\Controllers\Api\V1\GameController;
+use App\Http\Controllers\Api\V1\GameObjectController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
+use App\Http\Controllers\Api\V1\RoomController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
 
@@ -42,6 +45,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/games', [GameController::class, 'index']);
     Route::get('/games/{game}', [GameController::class, 'show']);
 
+    Route::get('/games/{game}/rooms', [RoomController::class, 'index']);
+    Route::get('/games/{game}/rooms/{room}', [RoomController::class, 'show']);
+    Route::get('/rooms/{room}/objects', [GameObjectController::class, 'index']);
+    Route::get('/rooms/{room}/challenges', [ChallengeController::class, 'index']);
+    Route::get('/rooms/{room}/challenges/{challenge}', [ChallengeController::class, 'show']);
+
     Route::middleware('role:teacher,admin')->group(function (): void {
         Route::post('/courses', [CourseController::class, 'store']);
         Route::patch('/courses/{course}', [CourseController::class, 'update']);
@@ -55,6 +64,21 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::patch('/games/{game}', [GameController::class, 'update']);
         Route::post('/games/{game}/publish', [GameController::class, 'publish']);
         Route::post('/games/{game}/archive', [GameController::class, 'archive']);
+
+        Route::post('/games/{game}/rooms', [RoomController::class, 'store']);
+        Route::patch('/games/{game}/rooms/{room}', [RoomController::class, 'update']);
+        Route::delete('/games/{game}/rooms/{room}', [RoomController::class, 'destroy']);
+        Route::post('/games/{game}/rooms/reorder', [RoomController::class, 'reorder']);
+
+        Route::post('/rooms/{room}/objects', [GameObjectController::class, 'store']);
+        Route::patch('/rooms/{room}/objects/{gameObject}', [GameObjectController::class, 'update']);
+        Route::delete('/rooms/{room}/objects/{gameObject}', [GameObjectController::class, 'destroy']);
+        Route::post('/rooms/{room}/objects/reorder', [GameObjectController::class, 'reorder']);
+
+        Route::post('/rooms/{room}/challenges', [ChallengeController::class, 'store']);
+        Route::patch('/rooms/{room}/challenges/{challenge}', [ChallengeController::class, 'update']);
+        Route::delete('/rooms/{room}/challenges/{challenge}', [ChallengeController::class, 'destroy']);
+        Route::post('/rooms/{room}/challenges/reorder', [ChallengeController::class, 'reorder']);
     });
 
     Route::prefix('admin')->middleware('role:admin')->group(function (): void {

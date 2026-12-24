@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Course;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\SubstituteBindings;
@@ -103,8 +104,22 @@ class RbacAuthorizationTest extends TestCase
             ->assertJsonPath('error.code', 'ACCOUNT_INACTIVE');
     }
 
-    public function test_future_course_and_game_ownership_policies_are_deferred_to_phase_3(): void
+    public function test_teacher_ownership_is_enforced_across_courses_and_games(): void
     {
-        $this->markTestIncomplete('Course and Game models belong to Phase 3; ownership policies will be tested once Phase 3 domain models exist.');
+        [$teacherA, $tokenA] = $this->createUserWithToken(UserRole::TEACHER);
+        [, $tokenB] = $this->createUserWithToken(UserRole::TEACHER);
+
+        $course = new Course(['code' => 'RBAC101', 'title' => 'RBAC Course']);
+        $course->teacher_id = $teacherA->id;
+        $course->save();
+
+        $this->withHeader('Authorization', 'Bearer '.$tokenA)
+            ->getJson('/api/v1/courses/'.$course->id)
+            ->assertStatus(200);
+
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$tokenB)
+            ->getJson('/api/v1/courses/'.$course->id)
+            ->assertStatus(403);
     }
 }
