@@ -1,0 +1,111 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../stores/authStore';
+import ChallengeEditorPanel from './ChallengeEditorPanel.vue';
+
+describe('Phase 4.4: ChallengeEditorPanel', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(async () => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    useAuthStore().resetForTesting();
+
+    const futureExpiry = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            token: 'teacher-token',
+            token_type: 'Bearer',
+            expires_at: futureExpiry,
+            user: {
+              id: 2,
+              name: 'Teacher One',
+              email: 'teacher@eduquest.test',
+              role: 'teacher',
+              status: 'active',
+              last_login_at: null,
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    await useAuthStore().login('teacher@eduquest.test', 'StrongPass123!');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('validates public/secret config and creates challenge without logging secret_config', async () => {
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: {
+            id: 41,
+            room_id: 3,
+            game_object_id: null,
+            type: 'multiple_choice',
+            title: 'Binary Quiz',
+            description: null,
+            public_config: { prompt: '1010?', options: ['8', '10'] },
+            secret_config: { correct_answer: '10' },
+            sort_order: 1,
+            status: 'active',
+            created_at: null,
+            updated_at: null,
+          },
+        }),
+        { status: 201 },
+      ),
+    );
+
+    const wrapper = mount(ChallengeEditorPanel, {
+      props: {
+        roomId: 3,
+        objects: [],
+        challenges: [],
+        isDraft: true,
+      },
+    });
+
+    await wrapper.find('input[aria-label="Challenge Title"]').setValue('Binary Quiz');
+    await wrapper
+      .find('textarea[aria-label="Public Config JSON"]')
+      .setValue('{"prompt":"1010?","options":["8","10"]}');
+    await wrapper
+      .find('textarea[aria-label="Secret Config JSON"]')
+      .setValue('{"correct_answer":"10"}');
+
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.emitted('update:challenges')?.[0]?.[0]).toHaveLength(1);
+    expect(consoleSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid secret_config JSON before sending request', async () => {
+    const wrapper = mount(ChallengeEditorPanel, {
+      props: {
+        roomId: 3,
+        objects: [],
+        challenges: [],
+        isDraft: true,
+      },
+    });
+
+    await wrapper.find('input[aria-label="Challenge Title"]').setValue('Bad Secret');
+    await wrapper.find('textarea[aria-label="Secret Config JSON"]').setValue('{invalid');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Secret Config: Invalid JSON syntax.');
+    expect(fetchMock).toHaveBeenCalledTimes(1); // Only login call
+  });
+});

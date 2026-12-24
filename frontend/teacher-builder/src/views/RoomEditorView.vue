@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { challengesApi } from '../api/challenges';
 import { ApiClientError } from '../api/client';
 import { gamesApi } from '../api/games';
 import { objectsApi } from '../api/objects';
 import { roomsApi } from '../api/rooms';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
+import ChallengeEditorPanel from '../components/ChallengeEditorPanel.vue';
 import GameObjectEditorPanel from '../components/GameObjectEditorPanel.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
-import type { Game, GameObject, Room } from '../types/api';
+import type { ChallengeAuthor, Game, GameObject, Room } from '../types/api';
 import { validateJsonConfigText } from '../utils/jsonValidation';
 
 const route = useRoute();
@@ -20,6 +22,7 @@ const roomId = computed(() => Number(route.params.roomId));
 const game = ref<Game | null>(null);
 const room = ref<Room | null>(null);
 const objects = ref<GameObject[]>([]);
+const challenges = ref<ChallengeAuthor[]>([]);
 const loading = ref(true);
 const loadError = ref<string | null>(null);
 
@@ -43,10 +46,11 @@ async function loadRoomData(): Promise<void> {
   loadError.value = null;
 
   try {
-    const [gameRes, roomRes, objectsRes] = await Promise.all([
+    const [gameRes, roomRes, objectsRes, challengesRes] = await Promise.all([
       gamesApi.get(gameId.value),
       roomsApi.get(gameId.value, roomId.value),
       objectsApi.list(roomId.value, 1),
+      challengesApi.list(roomId.value, 1),
     ]);
     game.value = gameRes.data;
     room.value = roomRes.data;
@@ -54,6 +58,7 @@ async function loadRoomData(): Promise<void> {
     editForm.description = roomRes.data.description ?? '';
     editForm.layoutText = JSON.stringify(roomRes.data.layout ?? {}, null, 2);
     objects.value = objectsRes.data;
+    challenges.value = challengesRes.data;
   } catch (err) {
     loadError.value = err instanceof ApiClientError ? err.message : 'Unable to load room.';
   } finally {
@@ -152,6 +157,14 @@ onMounted(() => {
         :objects="objects"
         :is-draft="isDraft"
         @update:objects="objects = $event"
+      />
+
+      <ChallengeEditorPanel
+        :room-id="room.id"
+        :objects="objects"
+        :challenges="challenges"
+        :is-draft="isDraft"
+        @update:challenges="challenges = $event"
       />
     </template>
   </AppLayout>
