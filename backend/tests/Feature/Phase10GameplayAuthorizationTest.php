@@ -128,7 +128,7 @@ class Phase10GameplayAuthorizationTest extends TestCase
             'title' => 'Inactive Challenge',
             'public_config' => ['prompt' => 'Hidden'],
             'secret_config' => ['correct_answer' => 'gamma'],
-            'status' => ChallengeStatus::DISABLED,
+            'status' => ChallengeStatus::INACTIVE,
         ]);
         $draftChallenge->room_id = $room1->id;
         $draftChallenge->save();
