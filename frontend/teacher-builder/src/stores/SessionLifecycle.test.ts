@@ -142,14 +142,14 @@ it('confirms route parameter changes, leaving the editor, and ordinary sign-out 
   await router.push('/');
   expect(router.currentRoute.value.name).toBe('course-detail');
   expect(confirm).toHaveBeenCalledTimes(2);
-  await wrapper.get('.topbar button').trigger('click');
+  await wrapper.get('button[aria-label="Sign out"]').trigger('click');
   expect(auth.isAuthenticated.value).toBe(true);
   expect(confirm).toHaveBeenCalledTimes(3);
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/logout'))).toBe(false);
 
   confirm.mockReturnValue(true);
   const resolveLogout = hangingResponse();
-  await wrapper.get('.topbar button').trigger('click');
+  await wrapper.get('button[aria-label="Sign out"]').trigger('click');
   await flushPromises();
   expect(confirm).toHaveBeenCalledTimes(4);
   expect(router.currentRoute.value.name).toBe('login');

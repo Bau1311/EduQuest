@@ -39,8 +39,11 @@ async function handleSubmit(): Promise<void> {
 </script>
 
 <template>
-  <section class="login-card">
-    <h1>EduQuest — Teacher Builder</h1>
+  <main class="login-page">
+  <section class="login-card" aria-labelledby="login-title">
+    <div class="login-brand"><span aria-hidden="true">E</span> EduQuest Teacher Builder</div>
+    <h1 id="login-title">Sign in</h1>
+    <p class="subtitle">Use your EduQuest account to open the teaching workspace.</p>
     <p v-if="errorMessage" role="alert" class="error-banner">{{ errorMessage }}</p>
     <form @submit.prevent="handleSubmit">
       <label class="field">
@@ -53,36 +56,32 @@ async function handleSubmit(): Promise<void> {
         <input v-model="password" type="password" autocomplete="current-password" :disabled="isSubmitting" />
         <small v-if="fieldErrors.password">{{ fieldErrors.password[0] }}</small>
       </label>
-      <button type="submit" :disabled="isSubmitting">
+      <button type="submit" class="btn-primary" :disabled="isSubmitting">
         {{ isSubmitting ? 'Signing in...' : 'Sign In' }}
       </button>
     </form>
   </section>
+  </main>
 </template>
 
 <style scoped>
+.login-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: radial-gradient(ellipse at 12% 12%, #e7e0ff 0%, transparent 48%), var(--page);
+}
 .login-card {
-  max-width: 400px;
-  margin: 4rem auto;
-  padding: 2rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  font-family: system-ui, sans-serif;
+  width: min(100%, 27rem);
+  padding: clamp(1.15rem, 4vw, 2rem);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 60px #24234b10;
 }
-.field {
-  display: block;
-  margin-bottom: 1rem;
-}
-.field input {
-  width: 100%;
-  padding: 0.5rem;
-  margin-top: 0.25rem;
-  box-sizing: border-box;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 4px;
-}
+.login-brand { display: flex; align-items: center; gap: .65rem; font-weight: 650; margin-bottom: 1.65rem; }
+.login-brand span { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: .65rem; background: var(--accent); color: white; }
+.login-card form { margin-top: 1.4rem; }
+.login-card form button { width: 100%; }
 </style>

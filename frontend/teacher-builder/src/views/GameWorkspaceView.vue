@@ -147,7 +147,7 @@ function handleDeleteRoom(roomId: number): void {
   <AppLayout>
     <BreadcrumbNav
       :items="[
-        { label: 'Dashboard', to: '/' },
+        { label: 'Games', to: '/games' },
         ...(game ? [{ label: `Course #${game.course_id}`, to: `/courses/${game.course_id}` }] : []),
         { label: game ? game.title : 'Game Workspace' },
       ]"
@@ -251,6 +251,7 @@ function handleDeleteRoom(roomId: number): void {
                 v-if="isDraft && idx > 0"
                 type="button"
                 class="btn-secondary"
+                :aria-label="`Move ${room.name} up`"
                 :disabled="!canMutate"
                 @click="handleMoveRoom(room.id, -1)"
               >
@@ -260,6 +261,7 @@ function handleDeleteRoom(roomId: number): void {
                 v-if="isDraft && idx < rooms.length - 1"
                 type="button"
                 class="btn-secondary"
+                :aria-label="`Move ${room.name} down`"
                 :disabled="!canMutate"
                 @click="handleMoveRoom(room.id, 1)"
               >
@@ -272,6 +274,7 @@ function handleDeleteRoom(roomId: number): void {
                 v-if="isDraft"
                 type="button"
                 class="btn-danger-sm"
+                :aria-label="`Delete ${room.name}`"
                 :disabled="!canMutate"
                 @click="handleDeleteRoom(room.id)"
               >
@@ -298,115 +301,3 @@ function handleDeleteRoom(roomId: number): void {
     </template>
   </AppLayout>
 </template>
-
-<style scoped>
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1rem;
-}
-.title-wrap,
-.actions-row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.85rem;
-}
-.field input,
-.field textarea,
-.inline-form input {
-  padding: 0.45rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-}
-.inline-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-.list-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.item-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.85rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-}
-.btn-primary {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-secondary {
-  padding: 0.3rem 0.55rem;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  border-radius: 4px;
-  cursor: pointer;
-}
-.btn-danger,
-.btn-danger-sm {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #dc2626;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-danger-sm {
-  padding: 0.3rem 0.65rem;
-  font-size: 0.8rem;
-}
-.btn-link {
-  color: #2563eb;
-  text-decoration: none;
-  font-weight: 500;
-}
-.info-banner {
-  padding: 0.75rem 1rem;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e3a8a;
-  border-radius: 6px;
-  margin-bottom: 1rem;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
-}
-.success-banner {
-  padding: 0.6rem;
-  background: #dcfce7;
-  color: #166534;
-  border-radius: 6px;
-}
-.meta-text,
-.empty-state {
-  color: #64748b;
-  font-size: 0.9rem;
-}
-</style>

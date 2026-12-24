@@ -1,5 +1,7 @@
 <script setup lang="ts">
-defineProps<{
+import { nextTick, ref, useId, watch } from 'vue';
+
+const props = defineProps<{
   open: boolean;
   title: string;
   message: string;
@@ -11,15 +13,55 @@ const emit = defineEmits<{
   confirm: [];
   cancel: [];
 }>();
+const titleId = useId();
+const messageId = useId();
+const dialog = ref<HTMLElement | null>(null);
+const cancelButton = ref<HTMLButtonElement | null>(null);
+let opener: HTMLElement | null = null;
+
+watch(() => props.open, async (open) => {
+  if (open) {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    await nextTick();
+    if (props.open) cancelButton.value?.focus();
+  } else if (opener) {
+    await nextTick();
+    if (props.open) return;
+    const target = opener.isConnected && !opener.matches(':disabled')
+      ? opener : document.getElementById('workspace-content');
+    target?.focus();
+    opener = null;
+  }
+}, { immediate: true });
+
+function handleKey(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!props.busy) emit('cancel');
+  }
+  if (event.key !== 'Tab') return;
+  const buttons = Array.from(dialog.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+  const first = buttons[0];
+  const last = buttons.at(-1);
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last?.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first?.focus();
+  }
+}
 </script>
 
 <template>
-  <div v-if="open" class="dialog-backdrop" role="dialog" aria-modal="true">
-    <div class="dialog-box">
-      <h3>{{ title }}</h3>
-      <p>{{ message }}</p>
+  <div v-if="open" class="dialog-backdrop">
+    <div ref="dialog" class="dialog-box" role="dialog" aria-modal="true"
+      :aria-labelledby="titleId" :aria-describedby="messageId" @keydown="handleKey">
+      <h2 :id="titleId">{{ title }}</h2>
+      <p :id="messageId" class="meta-text">{{ message }}</p>
       <div class="dialog-actions">
-        <button type="button" class="btn-secondary" :disabled="busy" @click="emit('cancel')">
+        <button ref="cancelButton" type="button" class="btn-secondary" :disabled="busy" @click="emit('cancel')">
           Cancel
         </button>
         <button type="button" class="btn-danger" :disabled="busy" @click="emit('confirm')">
@@ -41,32 +83,18 @@ const emit = defineEmits<{
   z-index: 50;
 }
 .dialog-box {
-  background: #fff;
+  background: var(--surface);
   max-width: 420px;
   width: 92%;
   padding: 1.5rem;
-  border-radius: 8px;
+  border-radius: var(--radius);
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
 }
+.dialog-box p { margin-top: .55rem; }
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.75rem;
   margin-top: 1.25rem;
-}
-.btn-secondary {
-  padding: 0.45rem 0.9rem;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-danger {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #dc2626;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
 }
 </style>

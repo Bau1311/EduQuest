@@ -15,8 +15,8 @@ defineProps<{
   <nav aria-label="Breadcrumb" class="breadcrumbs">
     <template v-for="(item, idx) in items" :key="`${item.label}-${idx}`">
       <RouterLink v-if="item.to" :to="item.to" class="crumb-link">{{ item.label }}</RouterLink>
-      <span v-else class="crumb-current">{{ item.label }}</span>
-      <span v-if="idx < items.length - 1" class="crumb-sep">/</span>
+      <span v-else class="crumb-current" aria-current="page">{{ item.label }}</span>
+      <span v-if="idx < items.length - 1" class="crumb-sep" aria-hidden="true">/</span>
     </template>
   </nav>
 </template>
@@ -31,17 +31,17 @@ defineProps<{
   font-size: 0.9rem;
 }
 .crumb-link {
-  color: #2563eb;
+  color: var(--accent);
   text-decoration: none;
 }
 .crumb-link:hover {
   text-decoration: underline;
 }
 .crumb-current {
-  color: #0f172a;
+  color: var(--ink);
   font-weight: 600;
 }
 .crumb-sep {
-  color: #94a3b8;
+  color: var(--muted);
 }
 </style>

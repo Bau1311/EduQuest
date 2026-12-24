@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { coursesApi } from '../api/courses';
 import { gamesApi } from '../api/games';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
+import CatalogSearch from '../components/CatalogSearch.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
+import ListPagination from '../components/ListPagination.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import { useListPage } from '../composables/useListPage';
 import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
-import type { Course, Enrollment, EnrollmentStatus } from '../types/api';
+import type { Course, Enrollment, EnrollmentStatus, GameStatus } from '../types/api';
 
 const route = useRoute();
 const courseId = computed(() => routeId(route.params.courseId));
@@ -25,6 +28,10 @@ const gameError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
 const enrollFields = ref<Record<string, string[]>>({});
 const gameFields = ref<Record<string, string[]>>({});
+const gameQuery = ref('');
+const gameStatus = ref<GameStatus | 'all'>('all');
+const studentQuery = ref('');
+const studentStatus = ref<EnrollmentStatus | 'all'>('all');
 
 function fillCourse(course: Course): void {
   editForm.code = course.code;
@@ -61,12 +68,28 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
     showGameForm.value = false;
     saveMessage.value = saveError.value = enrollError.value = gameError.value = null;
     fieldErrors.value = enrollFields.value = gameFields.value = {};
+    gameQuery.value = studentQuery.value = '';
+    gameStatus.value = studentStatus.value = 'all';
   },
 });
 
 const course = computed(() => data.value?.course);
 const enrollments = computed(() => data.value?.enrollments ?? []);
 const games = computed(() => data.value?.games ?? []);
+const filteredGames = computed(() => games.value.filter((game) =>
+  (gameStatus.value === 'all' || game.status === gameStatus.value) &&
+  game.title.toLowerCase().includes(gameQuery.value.trim().toLowerCase()),
+));
+const filteredEnrollments = computed(() => enrollments.value.filter((enrollment) =>
+  (studentStatus.value === 'all' || enrollment.status === studentStatus.value) &&
+  String(enrollment.student_id).includes(studentQuery.value.trim().replace(/^#/, '')),
+));
+const gameList = useListPage(filteredGames);
+const studentList = useListPage(filteredEnrollments);
+const gamePage = gameList.page;
+const studentPage = studentList.page;
+watch([gameQuery, gameStatus, courseId], () => { gamePage.value = 1; });
+watch([studentQuery, studentStatus, courseId], () => { studentPage.value = 1; });
 const isDirty = computed(() => course.value !== undefined && courseChanged(course.value));
 useUnsavedGuard(computed(() =>
   isDirty.value || newStudentId.value !== '' ||
@@ -117,6 +140,9 @@ function handleEnrollStudent(): void {
     const items = snapshot.enrollments.filter((item) => item.id !== added.id);
     data.value = { ...snapshot, enrollments: [added, ...items] };
     newStudentId.value = '';
+    studentQuery.value = '';
+    studentStatus.value = 'all';
+    studentPage.value = 1;
   }, (error) => {
     enrollError.value = requestMessage(error, 'Unable to enroll student.');
     enrollFields.value = validationErrors(error);
@@ -162,6 +188,9 @@ function handleCreateGame(): void {
     data.value = { ...snapshot, games: [added, ...items] };
     Object.assign(newGame, { title: '', description: '' });
     showGameForm.value = false;
+    gameQuery.value = '';
+    gameStatus.value = 'all';
+    gamePage.value = 1;
   }, (error) => {
     gameError.value = requestMessage(error, 'Unable to create game.');
     gameFields.value = validationErrors(error);
@@ -173,7 +202,7 @@ function handleCreateGame(): void {
   <AppLayout>
     <BreadcrumbNav
       :items="[
-        { label: 'Dashboard', to: '/' },
+        { label: 'Courses', to: '/courses' },
         { label: course ? `${course.code} — ${course.title}` : 'Course' },
       ]"
     />
@@ -260,9 +289,18 @@ function handleCreateGame(): void {
           </button>
         </form>
 
-        <p v-if="games.length === 0" class="empty-state">No games in this course yet.</p>
+        <div v-if="games.length" class="toolbar filters">
+          <CatalogSearch v-model="gameQuery" label="Search course games" placeholder="Search games" />
+          <select v-model="gameStatus" aria-label="Filter course games by status">
+            <option value="all">All statuses</option><option value="draft">Draft</option>
+            <option value="published">Published</option><option value="archived">Archived</option>
+          </select>
+        </div>
+        <p v-if="!filteredGames.length" class="empty-state">
+          {{ games.length ? 'No games match these filters.' : 'No games in this course yet.' }}
+        </p>
         <div v-else class="list-stack">
-          <article v-for="game in games" :key="game.id" class="item-row">
+          <article v-for="game in gameList.visible.value" :key="game.id" class="item-row">
             <div>
               <div class="title-wrap">
                 <strong>{{ game.title }}</strong>
@@ -276,6 +314,8 @@ function handleCreateGame(): void {
             </RouterLink>
           </article>
         </div>
+        <ListPagination v-model="gamePage" label="Course game pages" :pages="gameList.pageCount.value"
+          :total="gameList.count.value" :start="gameList.start.value" :end="gameList.end.value" />
       </section>
 
       <section class="card">
@@ -297,8 +337,18 @@ function handleCreateGame(): void {
           </button>
         </form>
 
-        <p v-if="enrollments.length === 0" class="empty-state">No students enrolled yet.</p>
-        <table v-else class="data-table">
+        <div v-if="enrollments.length" class="toolbar filters">
+          <CatalogSearch v-model="studentQuery" label="Search enrollments by student ID" placeholder="Find a student ID" />
+          <select v-model="studentStatus" aria-label="Filter enrollments by status">
+            <option value="all">All statuses</option><option value="active">Active</option>
+            <option value="inactive">Inactive</option><option value="removed">Removed</option>
+          </select>
+        </div>
+        <p v-if="!filteredEnrollments.length" class="empty-state">
+          {{ enrollments.length ? 'No enrollments match these filters.' : 'No students enrolled yet.' }}
+        </p>
+        <div v-else class="table-overflow">
+        <table class="data-table">
           <thead>
             <tr>
               <th>Student ID</th>
@@ -307,7 +357,7 @@ function handleCreateGame(): void {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in enrollments" :key="item.id">
+            <tr v-for="item in studentList.visible.value" :key="item.id">
               <td>#{{ item.student_id }}</td>
               <td><StatusBadge :status="item.status" /></td>
               <td>
@@ -325,6 +375,9 @@ function handleCreateGame(): void {
             </tr>
           </tbody>
         </table>
+        </div>
+        <ListPagination v-model="studentPage" label="Enrollment pages" :pages="studentList.pageCount.value"
+          :total="studentList.count.value" :start="studentList.start.value" :end="studentList.end.value" />
       </section>
 
       <ConfirmDialog
@@ -339,122 +392,3 @@ function handleCreateGame(): void {
     </template>
   </AppLayout>
 </template>
-
-<style scoped>
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1rem;
-}
-.title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-  margin-bottom: 0.75rem;
-}
-.form-grid label,
-.full-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.form-grid input,
-.full-field textarea,
-.inline-form input,
-.data-table select {
-  padding: 0.45rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-}
-.form-actions {
-  margin-top: 0.75rem;
-}
-.subform {
-  padding: 1rem;
-  background: #f8fafc;
-  border-radius: 6px;
-  margin-bottom: 1rem;
-}
-.inline-form {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
-}
-.list-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-.item-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.85rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-}
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.data-table th,
-.data-table td {
-  text-align: left;
-  padding: 0.6rem;
-  border-bottom: 1px solid #e2e8f0;
-}
-.btn-primary {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-danger {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #dc2626;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-link {
-  color: #2563eb;
-  text-decoration: none;
-  font-weight: 500;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
-}
-.success-banner {
-  padding: 0.6rem;
-  background: #dcfce7;
-  color: #166534;
-  border-radius: 6px;
-}
-.field-err {
-  color: #dc2626;
-}
-.meta-text,
-.empty-state {
-  color: #64748b;
-  font-size: 0.9rem;
-}
-</style>

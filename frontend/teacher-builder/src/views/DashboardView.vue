@@ -1,28 +1,38 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { coursesApi } from '../api/courses';
 import { gamesApi } from '../api/games';
+import AppIcon from '../components/AppIcon.vue';
 import AppLayout from '../components/AppLayout.vue';
+import CatalogSearch from '../components/CatalogSearch.vue';
+import ListPagination from '../components/ListPagination.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import { useListPage } from '../composables/useListPage';
 import { requestMessage, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
 import { useAuthStore } from '../stores/authStore';
 
+const props = defineProps<{ directory?: boolean }>();
 const authStore = useAuthStore();
 const canAuthor = computed(() => authStore.hasRole(['teacher', 'admin']));
-const owner = computed(() => canAuthor.value ? authStore.state.user?.id ?? null : null);
+const mode = computed(() => canAuthor.value ? (props.directory ? 'directory' : 'overview') : null);
 const searchQuery = ref('');
 const statusFilter = ref<'all' | 'active' | 'archived'>('all');
 const showCreateForm = ref(false);
 const createError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
 const newCourse = reactive({ code: '', title: '', description: '' });
+const courseCode = ref<HTMLInputElement | null>(null);
+const createButton = ref<HTMLButtonElement | null>(null);
 
-const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(owner, {
-  loadMessage: 'Failed to load dashboard data.',
-  async load(_owner, signal) {
-    const [courses, games] = await Promise.all([coursesApi.list(signal), gamesApi.listAll(signal)]);
+const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(mode, {
+  loadMessage: 'Unable to load course data.',
+  async load(view, signal) {
+    const [courses, games] = await Promise.all([
+      coursesApi.list(signal),
+      view === 'overview' ? gamesApi.listAll(signal) : Promise.resolve([]),
+    ]);
     return { courses, games };
   },
   reset() {
@@ -30,6 +40,8 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
     showCreateForm.value = false;
     createError.value = null;
     fieldErrors.value = {};
+    searchQuery.value = '';
+    statusFilter.value = 'all';
   },
 });
 const courses = computed(() => data.value?.courses ?? []);
@@ -42,15 +54,26 @@ const filteredCourses = computed(() => {
     return matchesStatus && matchesQuery;
   });
 });
-const stats = computed(() => ({
-  totalCourses: courses.value.length,
-  totalGames: games.value.length,
-  draftGames: games.value.filter((game) => game.status === 'draft').length,
-  publishedGames: games.value.filter((game) => game.status === 'published').length,
-}));
+const { page, count, pageCount, start, end, visible } = useListPage(filteredCourses);
+watch([searchQuery, statusFilter, mode], () => { page.value = 1; });
+const stats = computed(() => [
+  { label: 'Accessible courses', icon: 'courses', tone: 'violet', testId: 'stat-courses', value: courses.value.length },
+  { label: 'Total games', icon: 'games', tone: 'blue', testId: 'stat-games', value: games.value.length },
+  { label: 'Draft games', icon: 'draft', tone: 'amber', testId: 'stat-drafts', value: games.value.filter((game) => game.status === 'draft').length },
+  { label: 'Published games', icon: 'published', tone: 'green', testId: 'stat-published', value: games.value.filter((game) => game.status === 'published').length },
+] as const);
+const recentGames = computed(() => games.value.slice(0, 4));
 useUnsavedGuard(computed(() =>
   newCourse.code !== '' || newCourse.title !== '' || newCourse.description !== '',
 ));
+
+async function toggleCreateForm(): Promise<void> {
+  showCreateForm.value = !showCreateForm.value;
+  if (showCreateForm.value) {
+    await nextTick();
+    courseCode.value?.focus();
+  }
+}
 
 function handleCreateCourse(): void {
   if (!canMutate.value || !showCreateForm.value) return;
@@ -70,6 +93,10 @@ function handleCreateCourse(): void {
     data.value = { ...snapshot, courses: [added, ...items] };
     Object.assign(newCourse, { code: '', title: '', description: '' });
     showCreateForm.value = false;
+    searchQuery.value = '';
+    statusFilter.value = 'all';
+    page.value = 1;
+    void nextTick(() => createButton.value?.focus());
   }, (error) => {
     createError.value = requestMessage(error, 'Unable to create course.');
     fieldErrors.value = validationErrors(error);
@@ -81,53 +108,39 @@ function handleCreateCourse(): void {
   <AppLayout>
     <div v-if="!canAuthor" class="card" data-testid="restricted-panel">
       <h1>Access Restricted</h1>
-      <p>Student accounts do not have Teacher Builder authoring access.</p>
+      <p class="subtitle">Student accounts do not have Teacher Builder authoring access.</p>
     </div>
 
     <template v-else>
-      <section class="header-row">
+      <header class="page-header">
         <div>
-          <h1>Teacher Dashboard</h1>
-          <p class="subtitle">Manage your courses, enrollments, and escape-room games.</p>
+          <h1>{{ directory ? 'Courses' : 'Teacher Dashboard' }}</h1>
+          <p>{{ directory ? 'Manage courses, enrollments, and the games in each course.' : 'Track your courses, game drafts, and published escape rooms.' }}</p>
         </div>
-        <button
-          type="button"
-          class="btn-primary"
-          data-testid="toggle-create-course"
-          :disabled="!canMutate"
-          @click="showCreateForm = !showCreateForm"
-        >
-          {{ showCreateForm ? 'Close Form' : '+ New Course' }}
+        <button ref="createButton" type="button" class="btn-primary"
+          data-testid="toggle-create-course" :disabled="!canMutate"
+          :aria-expanded="showCreateForm" aria-controls="new-course-form" @click="toggleCreateForm">
+          <AppIcon v-if="!showCreateForm" name="plus" />
+          {{ showCreateForm ? 'Close form' : 'New course' }}
         </button>
-      </section>
+      </header>
 
-      <section v-if="!loading && !loadError" class="stats-grid" aria-label="Dashboard Summary">
-        <div class="stat-card">
-          <span class="stat-label">Accessible Courses</span>
-          <strong class="stat-value" data-testid="stat-courses">{{ stats.totalCourses }}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">Total Games</span>
-          <strong class="stat-value" data-testid="stat-games">{{ stats.totalGames }}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">Draft Games</span>
-          <strong class="stat-value" data-testid="stat-drafts">{{ stats.draftGames }}</strong>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">Published Games</span>
-          <strong class="stat-value" data-testid="stat-published">{{ stats.publishedGames }}</strong>
+      <section v-if="!directory && !loading && !loadError" class="stats-grid" aria-label="Dashboard Summary">
+        <div v-for="stat in stats" :key="stat.testId" class="stat-card">
+          <span class="metric-icon" :class="stat.tone"><AppIcon :name="stat.icon" /></span>
+          <span class="stat-label">{{ stat.label }}</span>
+          <strong class="stat-value" :data-testid="stat.testId">{{ stat.value }}</strong>
         </div>
       </section>
 
-      <section v-if="showCreateForm" class="card form-card" data-testid="create-course-form">
-        <h2>Create New Course</h2>
+      <section v-if="showCreateForm" id="new-course-form" class="card" data-testid="create-course-form">
+        <h2 class="section-header">Create a course</h2>
         <p v-if="createError" role="alert" class="error-banner">{{ createError }}</p>
         <form @submit.prevent="handleCreateCourse">
           <div class="form-grid">
             <label>
-              <span>Course Code *</span>
-              <input v-model="newCourse.code" type="text" placeholder="e.g. CS101" :disabled="!canMutate" />
+              <span>Course code *</span>
+              <input ref="courseCode" v-model="newCourse.code" type="text" placeholder="e.g. CS101" :disabled="!canMutate" />
               <small v-if="fieldErrors.code" class="field-err">{{ fieldErrors.code[0] }}</small>
             </label>
             <label>
@@ -138,195 +151,131 @@ function handleCreateCourse(): void {
           </div>
           <label class="full-field">
             <span>Description</span>
-            <textarea v-model="newCourse.description" rows="2" placeholder="Optional course summary" :disabled="!canMutate" />
+            <textarea v-model="newCourse.description" rows="2" :disabled="!canMutate" />
             <small v-if="fieldErrors.description" class="field-err">{{ fieldErrors.description[0] }}</small>
           </label>
-          <div class="form-actions">
-            <button type="submit" class="btn-primary" :disabled="!canMutate">
-              {{ pending === 'create' ? 'Creating...' : 'Create Course' }}
-            </button>
-          </div>
+          <button type="submit" class="btn-primary" :disabled="!canMutate">
+            {{ pending === 'create' ? 'Creating…' : 'Create Course' }}
+          </button>
         </form>
       </section>
 
-      <section class="card">
-        <div class="toolbar">
-          <h2>Courses</h2>
-          <div class="filters">
-            <input
-              v-model="searchQuery"
-              type="search"
-              placeholder="Search code or title..."
-              aria-label="Search courses"
-            />
-            <select v-model="statusFilter" aria-label="Filter by status">
-              <option value="all">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="archived">Archived</option>
-            </select>
-          </div>
-        </div>
-
-        <p v-if="loading" role="status" data-testid="loading-state">Loading courses...</p>
-        <div v-else-if="loadError" class="error-banner" data-testid="error-state">
-          <p role="alert">{{ loadError }}</p>
-          <button type="button" class="btn-link" @click="reload">Retry</button>
-        </div>
-        <p v-else-if="filteredCourses.length === 0" class="empty-state" data-testid="empty-state">
-          {{ courses.length === 0 ? 'No courses yet. Create your first course to start building escape rooms.' : 'No courses match these filters.' }}
-        </p>
-        <div v-else class="course-list">
-          <article v-for="course in filteredCourses" :key="course.id" class="course-row">
-            <div>
-              <div class="course-title-row">
-                <span class="course-code">{{ course.code }}</span>
-                <RouterLink :to="`/courses/${course.id}`" class="course-link">
-                  {{ course.title }}
-                </RouterLink>
-                <StatusBadge :status="course.status" />
-              </div>
-              <p v-if="course.description" class="course-desc">{{ course.description }}</p>
+      <div class="dashboard-columns" :class="{ 'with-recent': !directory && !loading && !loadError }">
+        <section class="card course-catalog" aria-label="Course catalog">
+          <div class="toolbar">
+            <div class="title-wrap">
+              <h2>{{ directory ? 'Course catalog' : 'Courses' }}</h2>
+              <span v-if="!loading && !loadError" class="meta-text">{{ count }} {{ count === 1 ? 'course' : 'courses' }}</span>
             </div>
-            <RouterLink :to="`/courses/${course.id}`" class="btn-link">
-              Open Course →
-            </RouterLink>
-          </article>
-        </div>
-      </section>
+            <div class="filters">
+              <CatalogSearch v-model="searchQuery" label="Search courses" placeholder="Search code or title" />
+              <select v-model="statusFilter" aria-label="Filter by status">
+                <option value="all">All statuses</option>
+                <option value="active">Active</option>
+                <option value="archived">Archived</option>
+              </select>
+            </div>
+          </div>
+
+          <p v-if="loading" role="status" data-testid="loading-state">Loading courses…</p>
+          <div v-else-if="loadError" class="error-banner" data-testid="error-state">
+            <p role="alert">{{ loadError }}</p>
+            <button type="button" class="btn-link" @click="reload">Retry</button>
+          </div>
+          <p v-else-if="count === 0" class="empty-state" data-testid="empty-state">
+            {{ courses.length === 0 ? 'Create a course to start building escape rooms.' : 'No courses match these filters.' }}
+          </p>
+          <template v-else>
+            <div class="course-list">
+              <article v-for="course in visible" :key="course.id" class="course-row">
+                <span class="course-icon" aria-hidden="true"><AppIcon name="courses" /></span>
+                <div class="course-details">
+                  <RouterLink :to="{ name: 'course-detail', params: { courseId: course.id } }" class="course-link">
+                    {{ course.title }}
+                  </RouterLink>
+                  <p class="meta-text">{{ course.code }}</p>
+                  <p v-if="course.description" class="meta-text">{{ course.description }}</p>
+                </div>
+                <StatusBadge :status="course.status" />
+              </article>
+            </div>
+            <ListPagination v-model="page" label="Course pages" :pages="pageCount" :total="count" :start="start" :end="end" />
+          </template>
+        </section>
+
+        <section v-if="!directory && !loading && !loadError" class="card recent-games" aria-label="Recent games">
+          <div class="section-header">
+            <h2>Recent games</h2>
+            <RouterLink :to="{ name: 'games' }" class="all-games">All games <AppIcon name="arrow" /></RouterLink>
+          </div>
+          <ul v-if="recentGames.length" class="recent-list">
+            <li v-for="game in recentGames" :key="game.id">
+              <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="course-link">
+                {{ game.title }}
+              </RouterLink>
+              <StatusBadge :status="game.status" />
+            </li>
+          </ul>
+          <p v-else class="empty-state">Games appear here after you create them in a course.</p>
+        </section>
+      </div>
     </template>
   </AppLayout>
 </template>
 
 <style scoped>
-.header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.25rem;
-}
-.subtitle {
-  margin: 0.25rem 0 0;
-  color: #475569;
-}
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 1rem;
-  margin-bottom: 1.25rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
 }
 .stat-card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1rem 1.25rem;
-}
-.stat-label {
-  display: block;
-  font-size: 0.8rem;
-  color: #64748b;
-}
-.stat-value {
-  font-size: 1.6rem;
-  color: #0f172a;
-}
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-.filters {
-  display: flex;
-  gap: 0.5rem;
-}
-.filters input,
-.filters select,
-.form-grid input,
-.full-field textarea {
-  padding: 0.45rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-}
-.form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
-  margin-bottom: 0.75rem;
+  align-content: start;
+  justify-items: start;
+  gap: .3rem;
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
 }
-.form-grid label,
-.full-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
+.metric-icon, .course-icon {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: var(--radius-sm);
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+  margin-bottom: .2rem;
 }
-.form-actions {
-  margin-top: 0.75rem;
-}
-.course-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
+.metric-icon.blue { background: #e9f2ff; color: #27569b; }
+.metric-icon.amber { background: var(--warning-soft); color: var(--warning-ink); }
+.metric-icon.green { background: var(--success-soft); color: var(--success-ink); }
+.stat-label { color: var(--muted); font-size: .83rem; }
+.stat-value { line-height: 1.15; font-size: 1.9rem; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.dashboard-columns.with-recent { display: grid; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); align-items: start; gap: var(--space-3); }
 .course-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  padding: 0.9rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  gap: .68rem;
+  border-top: 1px solid var(--line);
+  padding: .8rem 0;
 }
-.course-title-row {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
-.course-code {
-  font-family: monospace;
-  font-weight: 700;
-  color: #475569;
-}
-.course-link {
-  font-weight: 600;
-  color: #0f172a;
-  text-decoration: none;
-}
-.course-desc {
-  margin: 0.3rem 0 0;
-  font-size: 0.9rem;
-  color: #475569;
-}
-.btn-primary {
-  padding: 0.5rem 1rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-link {
-  color: #2563eb;
-  text-decoration: none;
-  font-weight: 500;
-}
-.error-banner {
-  padding: 0.65rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
-}
-.field-err {
-  color: #dc2626;
-}
-.empty-state {
-  color: #64748b;
+.course-link { font-weight: 650; text-decoration: none; color: var(--ink); overflow-wrap: anywhere; }
+.course-link:hover, .course-link:focus-visible { color: var(--accent); text-decoration: underline; }
+.course-details { min-width: 0; }
+.all-games { display: inline-flex; align-items: center; gap: .25rem; font-size: .83rem; font-weight: 650; text-decoration: none; }
+.recent-list { list-style: none; padding: 0; margin: 0; }
+.recent-list li { display: flex; align-items: center; justify-content: space-between; gap: .65rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+@media (max-width: 1150px) { .dashboard-columns.with-recent { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 580px) {
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+  .course-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .course-icon { display: none; }
 }
 </style>

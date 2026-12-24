@@ -8,6 +8,10 @@ const route = useRoute();
 const authStore = useAuthStore();
 const { isAuthenticated, sessionId, checkExpiry } = authStore;
 
+watch(() => route.path, () => {
+  if (isAuthenticated.value) document.getElementById('workspace-content')?.focus();
+}, { flush: 'post' });
+
 watch(
   isAuthenticated,
   (authenticated) => {
@@ -28,10 +32,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main>
+  <div>
     <RouterView
       v-if="route.meta.requiresAuth === false || isAuthenticated"
       :key="sessionId ?? 'public'"
     />
-  </main>
+  </div>
 </template>
