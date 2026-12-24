@@ -39,16 +39,13 @@ Runtime execution of PHPUnit, MySQL 8.0 InnoDB, and Laravel Pint remains **BLOCK
 
 ## 3. Medium / Low Findings
 
-### [MEDIUM-1] `GameplayController::interact()` and `ChallengeSubmissionController::store()` Pre-Lock Room Check
-- **Location:** `backend/app/Http/Controllers/Api/V1/GameplayController.php` (`interact()`), `backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php` (`store()`)
-- **Evidence:** Both controllers check `$session->current_room_id` and `$session->status === ACTIVE` before calling `InventoryEngine::collect()` / `ChallengeEngine::submit()`. `ChallengeEngine::submit()` re-locks `GameSession` and re-checks `ACTIVE`, but does not re-check `current_room_id` inside the lock.
-- **Failure Scenario:** Only triggered under simultaneous `enterRoom()` + `interact()`/`submit()` requests from the same user.
-- **Impact:** Low-probability race window; mitigated by client single-player flow, but worth hardening in B2 if needed.
+### [MEDIUM-1] `GameplayController::interact()` and `ChallengeSubmissionController::store()` Pre-Lock Room Check *(Resolved in Final Hardening)*
+- **Location:** `backend/app/Http/Controllers/Api/V1/GameplayController.php` (`interact()`), `backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php` (`store()`), `backend/app/Engines/ChallengeEngine.php` (`submit()`)
+- **Resolution:** `interact()` now acquires `GameSession::lockForUpdate()` inside `DB::transaction()` before re-checking `status === ACTIVE`, `current_room_id`, and `evaluateObjectUnlock()`. `ChallengeSubmissionController::store()` delegates with `enforceRoomContext: true` to `ChallengeEngine::submit()`, which re-checks `status === ACTIVE`, `current_room_id`, and linked `GameObject` unlock state inside its `GameSession::lockForUpdate()` transaction.
 
-### [MEDIUM-2] Migration Duplicate-Resolution Heuristic (`max('id')`)
+### [MEDIUM-2] Migration Duplicate-Resolution Heuristic (`max('id')`) *(Resolved in Final Hardening)*
 - **Location:** `backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php` (`up()`)
-- **Evidence:** Older duplicate `active` sessions for the same `(user_id, game_id)` are marked `expired` based on `id < max(id)`. `down()` drops the column and unique index without reverting those `expired` rows back to `active`.
-- **Impact:** Non-destructive (no rows deleted), and reverting old duplicate rows back to `active` in `down()` would be unsafe. Acceptable for production, provided no multi-active-session semantics are expected.
+- **Resolution:** Replaced automatic `max('id')` expiration with a non-destructive preflight check that throws `RuntimeException` listing exact `(user_id, game_id, session_ids)` if duplicate active sessions exist, leaving existing rows untouched.
 
 ### [MEDIUM-3] True Multi-Process Concurrency Not Testable Locally
 - **Location:** `backend/tests/Feature/Phase10InventoryAndIntegrityTest.php`
