@@ -1,7 +1,8 @@
 import { createMemoryHistory, createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { useAuthStore } from '../stores/authStore';
 import type { UserRole } from '../types/api';
-import HomeView from '../views/HomeView.vue';
+import CourseDetailView from '../views/CourseDetailView.vue';
+import DashboardView from '../views/DashboardView.vue';
 import LoginView from '../views/LoginView.vue';
 
 const routes: RouteRecordRaw[] = [
@@ -14,14 +15,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     name: 'home',
-    component: HomeView,
+    component: DashboardView,
     meta: { requiresAuth: true },
   },
   {
-    path: '/admin',
-    name: 'admin',
-    component: HomeView,
-    meta: { requiresAuth: true, roles: ['admin'] satisfies UserRole[] },
+    path: '/courses/:courseId',
+    name: 'course-detail',
+    component: CourseDetailView,
+    meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
   },
 ];
 

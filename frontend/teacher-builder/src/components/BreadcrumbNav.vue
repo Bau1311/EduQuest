@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { RouterLink } from 'vue-router';
+
+export interface BreadcrumbItem {
+  label: string;
+  to?: string;
+}
+
+defineProps<{
+  items: BreadcrumbItem[];
+}>();
+</script>
+
+<template>
+  <nav aria-label="Breadcrumb" class="breadcrumbs">
+    <template v-for="(item, idx) in items" :key="`${item.label}-${idx}`">
+      <RouterLink v-if="item.to" :to="item.to" class="crumb-link">{{ item.label }}</RouterLink>
+      <span v-else class="crumb-current">{{ item.label }}</span>
+      <span v-if="idx < items.length - 1" class="crumb-sep">/</span>
+    </template>
+  </nav>
+</template>
+
+<style scoped>
+.breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+.crumb-link {
+  color: #2563eb;
+  text-decoration: none;
+}
+.crumb-link:hover {
+  text-decoration: underline;
+}
+.crumb-current {
+  color: #0f172a;
+  font-weight: 600;
+}
+.crumb-sep {
+  color: #94a3b8;
+}
+</style>

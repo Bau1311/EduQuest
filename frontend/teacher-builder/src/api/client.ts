@@ -12,11 +12,18 @@ const API_BASE_URL =
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly fieldErrors: Record<string, string[]>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fieldErrors: Record<string, string[]> = {},
+  ) {
     super(message);
     this.status = status;
     this.code = code;
+    this.fieldErrors = fieldErrors;
   }
 }
 
@@ -64,12 +71,20 @@ export class ApiClient {
     if (!response.ok) {
       let code = 'HTTP_ERROR';
       let message = `Request failed with status ${response.status}`;
+      let fieldErrors: Record<string, string[]> = {};
 
       try {
-        const errorJson = (await response.json()) as Partial<ApiErrorResponse>;
+        const errorJson = (await response.json()) as ApiErrorResponse;
         if (errorJson.error) {
           code = errorJson.error.code ?? code;
           message = errorJson.error.message ?? message;
+          fieldErrors = errorJson.error.details ?? {};
+        } else if (errorJson.message) {
+          message = errorJson.message;
+          fieldErrors = errorJson.errors ?? {};
+          if (response.status === 422) {
+            code = 'VALIDATION_ERROR';
+          }
         }
       } catch {
         // Ignore JSON parse errors on non-JSON error responses
@@ -79,7 +94,7 @@ export class ApiClient {
         this.unauthorizedHandler?.();
       }
 
-      throw new ApiClientError(response.status, code, message);
+      throw new ApiClientError(response.status, code, message, fieldErrors);
     }
 
     return (await response.json()) as T;
@@ -89,16 +104,28 @@ export class ApiClient {
     return this.request<T>('GET', path);
   }
 
+  post<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>('POST', path, body);
+  }
+
+  patch<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>('PATCH', path, body);
+  }
+
+  delete<T>(path: string): Promise<T> {
+    return this.request<T>('DELETE', path);
+  }
+
   login(payload: LoginPayload): Promise<ApiResponse<LoginResponseData>> {
-    return this.request<ApiResponse<LoginResponseData>>('POST', '/auth/login', payload);
+    return this.post<ApiResponse<LoginResponseData>>('/auth/login', payload);
   }
 
   logout(): Promise<ApiResponse<{ message: string }>> {
-    return this.request<ApiResponse<{ message: string }>>('POST', '/auth/logout');
+    return this.post<ApiResponse<{ message: string }>>('/auth/logout');
   }
 
   me(): Promise<ApiResponse<AuthUser>> {
-    return this.request<ApiResponse<AuthUser>>('GET', '/auth/me');
+    return this.get<ApiResponse<AuthUser>>('/auth/me');
   }
 }
 

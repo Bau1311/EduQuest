@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient, ApiClientError } from '../api/client';
 import { createAppRouter } from '../router';
-import HomeView from '../views/HomeView.vue';
+import DashboardView from '../views/DashboardView.vue';
 import { useAuthStore } from './authStore';
 
 describe('Teacher Builder Auth Store, Router Guards & Role Navigation', () => {
@@ -139,21 +139,21 @@ describe('Teacher Builder Auth Store, Router Guards & Role Navigation', () => {
     expect(router.currentRoute.value.name).toBe('login');
   });
 
-  it('renders role-aware navigation and supports logout', async () => {
+  it('blocks student role from authoring dashboard and supports logout', async () => {
     const futureExpiry = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     fetchMock
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
             data: {
-              token: 'teacher-token',
+              token: 'student-token',
               token_type: 'Bearer',
               expires_at: futureExpiry,
               user: {
-                id: 2,
-                name: 'Teacher One',
-                email: 'teacher@eduquest.test',
-                role: 'teacher',
+                id: 3,
+                name: 'Student One',
+                email: 'student@eduquest.test',
+                role: 'student',
                 status: 'active',
                 last_login_at: null,
               },
@@ -167,18 +167,17 @@ describe('Teacher Builder Auth Store, Router Guards & Role Navigation', () => {
       );
 
     const store = useAuthStore();
-    await store.login('teacher@eduquest.test', 'StrongPass123!');
+    await store.login('student@eduquest.test', 'StrongPass123!');
 
     const router = createAppRouter(true);
     await router.push('/');
     await router.isReady();
 
-    const wrapper = mount(HomeView, {
+    const wrapper = mount(DashboardView, {
       global: { plugins: [router] },
     });
 
-    expect(wrapper.find('[data-testid="nav-teacher"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="nav-admin"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="restricted-panel"]').exists()).toBe(true);
 
     await store.logout();
     expect(store.isAuthenticated.value).toBe(false);
