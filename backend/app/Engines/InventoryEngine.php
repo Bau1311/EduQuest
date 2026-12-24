@@ -165,7 +165,7 @@ class InventoryEngine
                     $lockedItem->save();
                 }
 
-                SessionUnlock::query()->firstOrCreate(
+                SessionUnlock::query()->createOrFirst(
                     [
                         'game_session_id' => $lockedSession->id,
                         'unlock_type' => 'object',

@@ -68,7 +68,7 @@ class GameplayController extends Controller
             $result = $this->inventoryEngine->collect($session, $object);
             $collected = $result['item'];
         } else {
-            SessionUnlock::query()->firstOrCreate(
+            SessionUnlock::query()->createOrFirst(
                 [
                     'game_session_id' => $session->id,
                     'unlock_type' => 'object',
@@ -207,7 +207,7 @@ class GameplayController extends Controller
             $session->current_room_id = $room->id;
             $session->save();
 
-            SessionUnlock::query()->firstOrCreate(
+            SessionUnlock::query()->createOrFirst(
                 [
                     'game_session_id' => $session->id,
                     'unlock_type' => 'room',
