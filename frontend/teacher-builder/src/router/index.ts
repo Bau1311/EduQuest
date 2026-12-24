@@ -5,6 +5,7 @@ import CourseDetailView from '../views/CourseDetailView.vue';
 import DashboardView from '../views/DashboardView.vue';
 import GameWorkspaceView from '../views/GameWorkspaceView.vue';
 import LoginView from '../views/LoginView.vue';
+import RoomEditorView from '../views/RoomEditorView.vue';
 
 const routes: RouteRecordRaw[] = [
   {
@@ -29,6 +30,12 @@ const routes: RouteRecordRaw[] = [
     path: '/games/:gameId',
     name: 'game-workspace',
     component: GameWorkspaceView,
+    meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
+  },
+  {
+    path: '/games/:gameId/rooms/:roomId',
+    name: 'room-editor',
+    component: RoomEditorView,
     meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
   },
 ];
