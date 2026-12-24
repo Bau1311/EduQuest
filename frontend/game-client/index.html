@@ -4,9 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EduQuest — Game Client</title>
+    <style>
+      .modal-backdrop {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.72);
+        align-items: center;
+        justify-content: center;
+        z-index: 40;
+      }
+    </style>
   </head>
   <body style="margin:0;background:#0f172a;">
     <div id="auth-overlay"></div>
+    <div id="launcher-overlay"></div>
+    <div id="hud-overlay" class="modal-backdrop"></div>
+    <div id="challenge-overlay" class="modal-backdrop"></div>
     <div id="game-root"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

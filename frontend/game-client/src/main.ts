@@ -1,23 +1,55 @@
 import { authState } from './auth/authState';
 import { phaserRuntime } from './runtime/PhaserRuntimeManager';
+import { ChallengeModal } from './ui/ChallengeModal';
+import { GameLauncherOverlay } from './ui/GameLauncherOverlay';
+import { HudOverlays } from './ui/HudOverlays';
 import { mountLoginOverlay } from './ui/LoginOverlay';
 
-const overlayEl = document.getElementById('auth-overlay');
+const authEl = document.getElementById('auth-overlay');
+const launcherEl = document.getElementById('launcher-overlay');
+const hudOverlayEl = document.getElementById('hud-overlay');
+const challengeOverlayEl = document.getElementById('challenge-overlay');
 
-if (overlayEl) {
+let launcher: GameLauncherOverlay | null = null;
+let challengeModal: ChallengeModal | null = null;
+let hudOverlays: HudOverlays | null = null;
+
+if (challengeOverlayEl) {
+  challengeModal = new ChallengeModal(challengeOverlayEl);
+}
+
+if (launcherEl) {
+  launcher = new GameLauncherOverlay(launcherEl, (gameId) => {
+    phaserRuntime.start('game-root', gameId);
+  });
+}
+
+if (hudOverlayEl) {
+  hudOverlays = new HudOverlays(hudOverlayEl, () => {
+    phaserRuntime.destroy();
+    void launcher?.show();
+  });
+}
+
+if (authEl) {
   mountLoginOverlay(
-    overlayEl,
+    authEl,
     () => {
-      // Game selection & launcher UI will be wired in Phase 5.5
+      if (!phaserRuntime.isRunning()) {
+        void launcher?.show();
+      }
     },
     () => {
       phaserRuntime.destroy();
+      launcher?.hide();
     },
   );
 }
 
 window.addEventListener('beforeunload', () => {
   phaserRuntime.destroy();
+  challengeModal?.destroy();
+  hudOverlays?.destroy();
 });
 
 export { authState, phaserRuntime };

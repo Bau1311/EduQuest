@@ -1,0 +1,138 @@
+import { runtimeState } from '../services/runtimeState';
+
+export class HudOverlays {
+  private readonly container: HTMLElement;
+  private readonly onExitGame: () => void;
+  private unsubscribe: (() => void) | null = null;
+
+  constructor(container: HTMLElement, onExitGame: () => void) {
+    this.container = container;
+    this.onExitGame = onExitGame;
+
+    this.unsubscribe = runtimeState.subscribe((state) => {
+      if (state.isPaused) {
+        this.renderPauseMenu();
+        return;
+      }
+      if (state.isInventoryOpen) {
+        this.renderInventory();
+        return;
+      }
+      if (state.activeObjectNotice) {
+        this.renderNotice(state.activeObjectNotice.title, state.activeObjectNotice.message);
+        return;
+      }
+      this.container.innerHTML = '';
+      this.container.style.display = 'none';
+    });
+  }
+
+  private renderPauseMenu(): void {
+    this.container.style.display = 'flex';
+    this.container.innerHTML = '';
+
+    const card = this.createCard('Game Paused');
+    const note = document.createElement('p');
+    note.textContent = 'Movement and interactions are paused.';
+    card.appendChild(note);
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:0.75rem;margin-top:1rem;';
+
+    const resumeBtn = document.createElement('button');
+    resumeBtn.type = 'button';
+    resumeBtn.textContent = 'Resume';
+    resumeBtn.setAttribute('data-testid', 'pause-resume');
+    resumeBtn.style.cssText =
+      'padding:0.5rem 1rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
+    resumeBtn.addEventListener('click', () => runtimeState.setPaused(false));
+
+    const exitBtn = document.createElement('button');
+    exitBtn.type = 'button';
+    exitBtn.textContent = 'Exit Game';
+    exitBtn.setAttribute('data-testid', 'pause-exit');
+    exitBtn.style.cssText =
+      'padding:0.5rem 1rem;background:#dc2626;color:#fff;border:none;border-radius:4px;cursor:pointer;';
+    exitBtn.addEventListener('click', () => {
+      this.onExitGame();
+    });
+
+    actions.appendChild(resumeBtn);
+    actions.appendChild(exitBtn);
+    card.appendChild(actions);
+    this.container.appendChild(card);
+  }
+
+  private renderInventory(): void {
+    const state = runtimeState.getState();
+    this.container.style.display = 'flex';
+    this.container.innerHTML = '';
+
+    const card = this.createCard('Inventory (Temporary Presentation)');
+    const note = document.createElement('p');
+    note.style.cssText = 'font-size:0.85rem;color:#94a3b8;';
+    note.textContent =
+      'Items shown here are temporary client state. Authoritative inventory persistence runs in Phase 6.';
+    card.appendChild(note);
+
+    if (state.inventory.length === 0) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No items collected yet.';
+      card.appendChild(empty);
+    } else {
+      const list = document.createElement('ul');
+      for (const item of state.inventory) {
+        const li = document.createElement('li');
+        li.textContent = `${item.name} — ${item.description}`;
+        list.appendChild(li);
+      }
+      card.appendChild(list);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = 'Close';
+    closeBtn.style.cssText =
+      'margin-top:0.75rem;padding:0.45rem 0.9rem;background:#334155;color:#fff;border:none;border-radius:4px;cursor:pointer;';
+    closeBtn.addEventListener('click', () => runtimeState.setInventoryOpen(false));
+    card.appendChild(closeBtn);
+    this.container.appendChild(card);
+  }
+
+  private renderNotice(title: string, message: string): void {
+    this.container.style.display = 'flex';
+    this.container.innerHTML = '';
+
+    const card = this.createCard(title);
+    const body = document.createElement('p');
+    body.textContent = message;
+    card.appendChild(body);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = 'Close';
+    closeBtn.style.cssText =
+      'margin-top:0.75rem;padding:0.45rem 0.9rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
+    closeBtn.addEventListener('click', () => runtimeState.openObjectNotice(null));
+    card.appendChild(closeBtn);
+    this.container.appendChild(card);
+  }
+
+  private createCard(titleText: string): HTMLDivElement {
+    const card = document.createElement('div');
+    card.setAttribute('role', 'dialog');
+    card.style.cssText =
+      'background:#1e293b;color:#f8fafc;max-width:420px;width:92%;padding:1.5rem;border-radius:8px;border:1px solid #475569;font-family:system-ui,sans-serif;';
+    const title = document.createElement('h3');
+    title.style.marginTop = '0';
+    title.textContent = titleText;
+    card.appendChild(title);
+    return card;
+  }
+
+  destroy(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.container.innerHTML = '';
+  }
+}
