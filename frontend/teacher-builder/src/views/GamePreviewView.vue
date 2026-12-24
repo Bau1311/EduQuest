@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { ApiClientError } from '../api/client';
 import { gamesApi } from '../api/games';
 import { objectsApi } from '../api/objects';
 import { roomsApi } from '../api/rooms';
@@ -9,7 +8,8 @@ import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import StatusBadge from '../components/StatusBadge.vue';
-import type { Game, GameObject, Room } from '../types/api';
+import { requestMessage, routeId, useResourceRequest } from '../composables/useResourceRequest';
+import type { GameObject, Room } from '../types/api';
 
 interface RoomPreview {
   room: Room;
@@ -17,62 +17,45 @@ interface RoomPreview {
 }
 
 const route = useRoute();
-const gameId = computed(() => Number(route.params.gameId));
-
-const game = ref<Game | null>(null);
-const roomPreviews = ref<RoomPreview[]>([]);
-const loading = ref(true);
-const error = ref<string | null>(null);
-
+const gameId = computed(() => routeId(route.params.gameId));
 const showPublishConfirm = ref(false);
-const publishing = ref(false);
 const publishMessage = ref<string | null>(null);
+const publishError = ref<string | null>(null);
 
+const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(gameId, {
+  invalidMessage: 'Invalid game ID.',
+  loadMessage: 'Unable to load game preview.',
+  async load(id, signal) {
+    const [game, rooms] = await Promise.all([gamesApi.get(id, signal), roomsApi.list(id, signal)]);
+    if (game.data.id !== id) throw new Error('Unexpected game identity');
+    const previews: RoomPreview[] = [];
+    for (const room of rooms) {
+      previews.push({ room, objects: await objectsApi.list(room.id, signal) });
+    }
+    return { game: game.data, previews };
+  },
+  reset() {
+    showPublishConfirm.value = false;
+    publishMessage.value = publishError.value = null;
+  },
+});
+const game = computed(() => data.value?.game);
+const roomPreviews = computed(() => data.value?.previews ?? []);
 const totalObjects = computed(() =>
-  roomPreviews.value.reduce((sum, rp) => sum + rp.objects.length, 0),
+  roomPreviews.value.reduce((sum, item) => sum + item.objects.length, 0),
 );
 
-async function loadPreview(): Promise<void> {
-  loading.value = true;
-  error.value = null;
-
-  try {
-    const [gameRes, roomsRes] = await Promise.all([
-      gamesApi.get(gameId.value),
-      roomsApi.list(gameId.value),
-    ]);
-    game.value = gameRes.data;
-
-    const details = await Promise.all(
-      roomsRes.map(async (room) => ({ room, objects: await objectsApi.list(room.id) })),
-    );
-    roomPreviews.value = details;
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Unable to load game preview.';
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function handlePublish(): Promise<void> {
-  publishing.value = true;
-  error.value = null;
-  publishMessage.value = null;
-  try {
-    const res = await gamesApi.publish(gameId.value);
-    game.value = res.data;
+function handlePublish(): void {
+  if (!canMutate.value || !showPublishConfirm.value || game.value?.status !== 'draft') return;
+  showPublishConfirm.value = false;
+  publishMessage.value = publishError.value = null;
+  void mutate('publish', ({ identity }) => gamesApi.publish(identity), ({ data: updated }) => {
+    data.value = { ...data.value!, game: updated };
     publishMessage.value = 'Game published successfully.';
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Unable to publish game.';
-  } finally {
-    publishing.value = false;
-    showPublishConfirm.value = false;
-  }
+  }, (error) => {
+    publishError.value = requestMessage(error, 'Unable to publish game.');
+  });
 }
-
-onMounted(() => {
-  void loadPreview();
-});
 </script>
 
 <template>
@@ -86,7 +69,10 @@ onMounted(() => {
     />
 
     <p v-if="loading">Loading game structure preview...</p>
-    <p v-else-if="error" role="alert" class="error-banner">{{ error }}</p>
+    <div v-else-if="loadError" class="error-banner">
+      <p role="alert">{{ loadError }}</p>
+      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
+    </div>
 
     <template v-else-if="game">
       <section class="card">
@@ -104,6 +90,7 @@ onMounted(() => {
               type="button"
               class="btn-primary"
               data-testid="preview-publish-btn"
+              :disabled="!canMutate"
               @click="showPublishConfirm = true"
             >
               Publish Game
@@ -115,6 +102,8 @@ onMounted(() => {
           This is a structural content preview for authoring verification (gameplay, scoring, and answer evaluation run in the Phaser Game Client + Game Engines).
         </p>
         <p v-if="publishMessage" class="success-banner">{{ publishMessage }}</p>
+        <p v-if="publishError" role="alert" class="error-banner">{{ publishError }}</p>
+        <p v-if="pending === 'publish'" role="status">Publishing game…</p>
 
         <div class="summary-row">
           <span><strong>Rooms:</strong> {{ roomPreviews.length }}</span>
@@ -149,7 +138,7 @@ onMounted(() => {
         title="Publish Game"
         message="Publishing makes this game available to enrolled students and locks editing."
         confirm-label="Publish"
-        :busy="publishing"
+        :busy="pending === 'publish'"
         @confirm="handlePublish"
         @cancel="showPublishConfirm = false"
       />

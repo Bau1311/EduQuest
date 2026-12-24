@@ -1,183 +1,171 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { ApiClientError } from '../api/client';
 import { coursesApi } from '../api/courses';
 import { gamesApi } from '../api/games';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
-import type { Course, Enrollment, EnrollmentStatus, Game } from '../types/api';
+import type { Course, Enrollment, EnrollmentStatus } from '../types/api';
 
 const route = useRoute();
-const courseId = computed(() => Number(route.params.courseId));
-
-const course = ref<Course | null>(null);
-const enrollments = ref<Enrollment[]>([]);
-const games = ref<Game[]>([]);
-const loading = ref(true);
-const loadError = ref<string | null>(null);
-
+const courseId = computed(() => routeId(route.params.courseId));
 const editForm = reactive({ code: '', title: '', description: '' });
-const isDirty = computed(
-  () =>
-    course.value !== null &&
-    (editForm.code !== course.value.code ||
-      editForm.title !== course.value.title ||
-      editForm.description !== (course.value.description ?? '')),
-);
-useUnsavedGuard(isDirty);
-
-const savingCourse = ref(false);
+const newGame = reactive({ title: '', description: '' });
+const newStudentId = ref('');
+const showArchiveConfirm = ref(false);
+const showGameForm = ref(false);
 const saveMessage = ref<string | null>(null);
 const saveError = ref<string | null>(null);
-const fieldErrors = ref<Record<string, string[]>>({});
-
-const showArchiveConfirm = ref(false);
-const archiving = ref(false);
-
-const newStudentId = ref('');
-const enrolling = ref(false);
 const enrollError = ref<string | null>(null);
-
-const showGameForm = ref(false);
-const creatingGame = ref(false);
 const gameError = ref<string | null>(null);
-const newGame = reactive({ title: '', description: '' });
+const fieldErrors = ref<Record<string, string[]>>({});
+const enrollFields = ref<Record<string, string[]>>({});
+const gameFields = ref<Record<string, string[]>>({});
 
-async function loadCourseData(): Promise<void> {
-  loading.value = true;
-  loadError.value = null;
+function fillCourse(course: Course): void {
+  editForm.code = course.code;
+  editForm.title = course.title;
+  editForm.description = course.description ?? '';
+}
 
-  try {
-    const [courseRes, enrollRes, gamesRes] = await Promise.all([
-      coursesApi.get(courseId.value),
-      coursesApi.listEnrollments(courseId.value),
-      gamesApi.listByCourse(courseId.value),
+function courseChanged(course: Course): boolean {
+  return editForm.code !== course.code ||
+    editForm.title !== course.title ||
+    editForm.description !== (course.description ?? '');
+}
+
+const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(courseId, {
+  invalidMessage: 'Invalid course ID.',
+  loadMessage: 'Unable to load course details.',
+  async load(id, signal) {
+    const [course, enrollments, games] = await Promise.all([
+      coursesApi.get(id, signal),
+      coursesApi.listEnrollments(id, signal),
+      gamesApi.listByCourse(id, signal),
     ]);
+    if (course.data.id !== id) throw new Error('Unexpected course identity');
+    return { course: course.data, enrollments, games };
+  },
+  loaded(current, previous) {
+    if (!previous || !courseChanged(previous.course)) fillCourse(current.course);
+  },
+  reset() {
+    Object.assign(editForm, { code: '', title: '', description: '' });
+    Object.assign(newGame, { title: '', description: '' });
+    newStudentId.value = '';
+    showArchiveConfirm.value = false;
+    showGameForm.value = false;
+    saveMessage.value = saveError.value = enrollError.value = gameError.value = null;
+    fieldErrors.value = enrollFields.value = gameFields.value = {};
+  },
+});
 
-    course.value = courseRes.data;
-    editForm.code = courseRes.data.code;
-    editForm.title = courseRes.data.title;
-    editForm.description = courseRes.data.description ?? '';
-    enrollments.value = enrollRes;
-    games.value = gamesRes;
-  } catch (err) {
-    loadError.value =
-      err instanceof ApiClientError ? err.message : 'Unable to load course details.';
-  } finally {
-    loading.value = false;
-  }
-}
+const course = computed(() => data.value?.course);
+const enrollments = computed(() => data.value?.enrollments ?? []);
+const games = computed(() => data.value?.games ?? []);
+const isDirty = computed(() => course.value !== undefined && courseChanged(course.value));
+useUnsavedGuard(computed(() =>
+  isDirty.value || newStudentId.value !== '' ||
+  newGame.title !== '' || newGame.description !== '',
+));
 
-async function handleSaveCourse(): Promise<void> {
-  saveError.value = null;
-  saveMessage.value = null;
+function handleSaveCourse(): void {
+  if (!canMutate.value || !isDirty.value) return;
+  saveError.value = saveMessage.value = null;
   fieldErrors.value = {};
-  savingCourse.value = true;
-
-  try {
-    const res = await coursesApi.update(courseId.value, {
-      code: editForm.code.trim(),
-      title: editForm.title.trim(),
-      description: editForm.description.trim() || null,
-    });
-    course.value = res.data;
-    editForm.code = res.data.code;
-    editForm.title = res.data.title;
-    editForm.description = res.data.description ?? '';
+  void mutate('save', ({ identity }) => coursesApi.update(identity, {
+    code: editForm.code.trim(),
+    title: editForm.title.trim(),
+    description: editForm.description.trim() || null,
+  }), ({ data: updated }) => {
+    data.value = { ...data.value!, course: updated };
+    fillCourse(updated);
     saveMessage.value = 'Course updated.';
-  } catch (err) {
-    if (err instanceof ApiClientError) {
-      saveError.value = err.message;
-      fieldErrors.value = err.fieldErrors;
-    } else {
-      saveError.value = 'Failed to update course.';
-    }
-  } finally {
-    savingCourse.value = false;
-  }
+  }, (error) => {
+    saveError.value = requestMessage(error, 'Failed to update course.');
+    fieldErrors.value = validationErrors(error);
+  });
 }
 
-async function handleArchiveCourse(): Promise<void> {
-  archiving.value = true;
-  saveError.value = null;
-  try {
-    const res = await coursesApi.archive(courseId.value);
-    course.value = res.data;
-    showArchiveConfirm.value = false;
+function handleArchiveCourse(): void {
+  if (!canMutate.value || !showArchiveConfirm.value || course.value?.status !== 'active') return;
+  showArchiveConfirm.value = false;
+  saveError.value = saveMessage.value = null;
+  void mutate('archive', ({ identity }) => coursesApi.archive(identity), ({ data: updated }) => {
+    data.value = { ...data.value!, course: updated };
     saveMessage.value = 'Course archived.';
-  } catch (err) {
-    saveError.value = err instanceof ApiClientError ? err.message : 'Failed to archive course.';
-    showArchiveConfirm.value = false;
-  } finally {
-    archiving.value = false;
-  }
+  }, (error) => {
+    saveError.value = requestMessage(error, 'Failed to archive course.');
+  });
 }
 
-async function handleEnrollStudent(): Promise<void> {
+function handleEnrollStudent(): void {
+  if (!canMutate.value || course.value?.status !== 'active') return;
   enrollError.value = null;
-  const studentIdNum = Number(newStudentId.value);
-  if (!Number.isInteger(studentIdNum) || studentIdNum <= 0) {
+  enrollFields.value = {};
+  const studentId = Number(newStudentId.value);
+  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
     enrollError.value = 'Enter a valid positive numeric student ID.';
     return;
   }
 
-  enrolling.value = true;
-  try {
-    const res = await coursesApi.enrollStudent(courseId.value, studentIdNum);
-    enrollments.value = [res.data, ...enrollments.value];
+  void mutate('enroll', ({ identity }) => coursesApi.enrollStudent(identity, studentId), ({ data: added }) => {
+    const items = enrollments.value.filter((item) => item.id !== added.id);
+    data.value = { ...data.value!, enrollments: [added, ...items] };
     newStudentId.value = '';
-  } catch (err) {
-    enrollError.value = err instanceof ApiClientError ? err.message : 'Unable to enroll student.';
-  } finally {
-    enrolling.value = false;
-  }
+  }, (error) => {
+    enrollError.value = requestMessage(error, 'Unable to enroll student.');
+    enrollFields.value = validationErrors(error);
+  });
 }
 
-async function handleEnrollmentStatusChange(
-  enrollment: Enrollment,
-  status: EnrollmentStatus,
-): Promise<void> {
+function handleEnrollmentStatusChange(enrollment: Enrollment, event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  const status = select.value as EnrollmentStatus;
+  select.value = enrollment.status;
+  if (!canMutate.value || status === enrollment.status ||
+      !enrollments.value.some((item) => item === enrollment)) return;
   enrollError.value = null;
-  try {
-    const res = await coursesApi.updateEnrollmentStatus(courseId.value, enrollment.id, status);
-    enrollments.value = enrollments.value.map((e) => (e.id === enrollment.id ? res.data : e));
-  } catch (err) {
-    enrollError.value =
-      err instanceof ApiClientError ? err.message : 'Unable to update enrollment status.';
-  }
+  enrollFields.value = {};
+
+  void mutate('enrollment-status', ({ identity }) =>
+    coursesApi.updateEnrollmentStatus(identity, enrollment.id, status),
+  ({ data: updated }) => {
+    data.value = {
+      ...data.value!,
+      enrollments: enrollments.value.map((item) => item.id === updated.id ? updated : item),
+    };
+  }, (error) => {
+    enrollError.value = validationErrors(error).status?.[0] ??
+      requestMessage(error, 'Unable to update enrollment status.');
+  });
 }
 
-async function handleCreateGame(): Promise<void> {
+function handleCreateGame(): void {
+  if (!canMutate.value || !showGameForm.value) return;
   gameError.value = null;
+  gameFields.value = {};
   if (!newGame.title.trim()) {
     gameError.value = 'Game title is required.';
     return;
   }
 
-  creatingGame.value = true;
-  try {
-    const res = await gamesApi.create(courseId.value, {
-      title: newGame.title.trim(),
-      description: newGame.description.trim() || null,
-    });
-    games.value = [res.data, ...games.value];
-    newGame.title = '';
-    newGame.description = '';
+  void mutate('game', ({ identity }) => gamesApi.create(identity, {
+    title: newGame.title.trim(),
+    description: newGame.description.trim() || null,
+  }), ({ data: added }) => {
+    data.value = { ...data.value!, games: [added, ...games.value.filter((game) => game.id !== added.id)] };
+    Object.assign(newGame, { title: '', description: '' });
     showGameForm.value = false;
-  } catch (err) {
-    gameError.value = err instanceof ApiClientError ? err.message : 'Unable to create game.';
-  } finally {
-    creatingGame.value = false;
-  }
+  }, (error) => {
+    gameError.value = requestMessage(error, 'Unable to create game.');
+    gameFields.value = validationErrors(error);
+  });
 }
-
-onMounted(() => {
-  void loadCourseData();
-});
 </script>
 
 <template>
@@ -190,7 +178,10 @@ onMounted(() => {
     />
 
     <p v-if="loading">Loading course...</p>
-    <p v-else-if="loadError" role="alert" class="error-banner">{{ loadError }}</p>
+    <div v-else-if="loadError" class="error-banner">
+      <p role="alert">{{ loadError }}</p>
+      <button v-if="courseId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
+    </div>
 
     <template v-else-if="course">
       <section class="card">
@@ -204,6 +195,7 @@ onMounted(() => {
             type="button"
             class="btn-danger"
             data-testid="archive-course-btn"
+            :disabled="!canMutate"
             @click="showArchiveConfirm = true"
           >
             Archive Course
@@ -212,27 +204,29 @@ onMounted(() => {
 
         <p v-if="saveMessage" class="success-banner">{{ saveMessage }}</p>
         <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
+        <p v-if="pending === 'archive'" role="status">Archiving course…</p>
 
         <form @submit.prevent="handleSaveCourse">
           <div class="form-grid">
             <label>
               <span>Course Code</span>
-              <input v-model="editForm.code" type="text" />
+              <input v-model="editForm.code" type="text" :disabled="!canMutate" />
               <small v-if="fieldErrors.code" class="field-err">{{ fieldErrors.code[0] }}</small>
             </label>
             <label>
               <span>Title</span>
-              <input v-model="editForm.title" type="text" />
+              <input v-model="editForm.title" type="text" :disabled="!canMutate" />
               <small v-if="fieldErrors.title" class="field-err">{{ fieldErrors.title[0] }}</small>
             </label>
           </div>
           <label class="full-field">
             <span>Description</span>
-            <textarea v-model="editForm.description" rows="2" />
+            <textarea v-model="editForm.description" rows="2" :disabled="!canMutate" />
+            <small v-if="fieldErrors.description" class="field-err">{{ fieldErrors.description[0] }}</small>
           </label>
           <div class="form-actions">
-            <button type="submit" class="btn-primary" :disabled="savingCourse || !isDirty">
-              {{ savingCourse ? 'Saving...' : 'Save Changes' }}
+            <button type="submit" class="btn-primary" :disabled="!canMutate || !isDirty">
+              {{ pending === 'save' ? 'Saving...' : 'Save Changes' }}
             </button>
           </div>
         </form>
@@ -241,7 +235,7 @@ onMounted(() => {
       <section class="card">
         <div class="section-header">
           <h2>Escape-Room Games</h2>
-          <button type="button" class="btn-primary" @click="showGameForm = !showGameForm">
+          <button type="button" class="btn-primary" :disabled="!canMutate" @click="showGameForm = !showGameForm">
             {{ showGameForm ? 'Cancel' : '+ New Game' }}
           </button>
         </div>
@@ -251,15 +245,17 @@ onMounted(() => {
           <div class="form-grid">
             <label>
               <span>Game Title *</span>
-              <input v-model="newGame.title" type="text" placeholder="The Cipher Lab" />
+              <input v-model="newGame.title" type="text" placeholder="The Cipher Lab" :disabled="!canMutate" />
+              <small v-if="gameFields.title" class="field-err">{{ gameFields.title[0] }}</small>
             </label>
             <label>
               <span>Description</span>
-              <input v-model="newGame.description" type="text" placeholder="Optional intro" />
+              <input v-model="newGame.description" type="text" placeholder="Optional intro" :disabled="!canMutate" />
+              <small v-if="gameFields.description" class="field-err">{{ gameFields.description[0] }}</small>
             </label>
           </div>
-          <button type="submit" class="btn-primary" :disabled="creatingGame">
-            {{ creatingGame ? 'Creating...' : 'Create Draft Game' }}
+          <button type="submit" class="btn-primary" :disabled="!canMutate">
+            {{ pending === 'game' ? 'Creating...' : 'Create Draft Game' }}
           </button>
         </form>
 
@@ -284,6 +280,7 @@ onMounted(() => {
       <section class="card">
         <h2>Student Enrollments</h2>
         <p v-if="enrollError" role="alert" class="error-banner">{{ enrollError }}</p>
+        <p v-if="pending === 'enrollment-status'" role="status">Updating enrollment…</p>
         <form class="inline-form" @submit.prevent="handleEnrollStudent">
           <input
             v-model="newStudentId"
@@ -291,9 +288,11 @@ onMounted(() => {
             min="1"
             placeholder="Student User ID"
             aria-label="Student ID"
+            :disabled="!canMutate || course.status === 'archived'"
           />
-          <button type="submit" class="btn-primary" :disabled="enrolling || course.status === 'archived'">
-            {{ enrolling ? 'Enrolling...' : 'Enroll Student' }}
+          <small v-if="enrollFields.student_id" class="field-err">{{ enrollFields.student_id[0] }}</small>
+          <button type="submit" class="btn-primary" :disabled="!canMutate || course.status === 'archived'">
+            {{ pending === 'enroll' ? 'Enrolling...' : 'Enroll Student' }}
           </button>
         </form>
 
@@ -314,7 +313,8 @@ onMounted(() => {
                 <select
                   :value="item.status"
                   aria-label="Enrollment status"
-                  @change="handleEnrollmentStatusChange(item, ($event.target as HTMLSelectElement).value as EnrollmentStatus)"
+                  :disabled="!canMutate"
+                  @change="handleEnrollmentStatusChange(item, $event)"
                 >
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
@@ -331,7 +331,7 @@ onMounted(() => {
         title="Archive Course"
         message="Archiving this course prevents new enrollments. Existing records remain preserved."
         confirm-label="Archive Course"
-        :busy="archiving"
+        :busy="pending === 'archive'"
         @confirm="handleArchiveCourse"
         @cancel="showArchiveConfirm = false"
       />

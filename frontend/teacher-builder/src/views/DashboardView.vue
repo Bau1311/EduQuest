@@ -1,113 +1,79 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import { ApiClientError } from '../api/client';
 import { coursesApi } from '../api/courses';
 import { gamesApi } from '../api/games';
 import AppLayout from '../components/AppLayout.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import { requestMessage, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
+import { useUnsavedGuard } from '../composables/useUnsavedGuard';
 import { useAuthStore } from '../stores/authStore';
-import type { Course, Game } from '../types/api';
 
 const authStore = useAuthStore();
 const canAuthor = computed(() => authStore.hasRole(['teacher', 'admin']));
-
-const courses = ref<Course[]>([]);
-const games = ref<Game[]>([]);
+const owner = computed(() => canAuthor.value ? authStore.state.user?.id ?? null : null);
 const searchQuery = ref('');
 const statusFilter = ref<'all' | 'active' | 'archived'>('all');
-
-const loading = ref(true);
-const loadError = ref<string | null>(null);
-
 const showCreateForm = ref(false);
-const creating = ref(false);
 const createError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
-const newCourse = reactive({
-  code: '',
-  title: '',
-  description: '',
-});
+const newCourse = reactive({ code: '', title: '', description: '' });
 
+const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(owner, {
+  loadMessage: 'Failed to load dashboard data.',
+  async load(_owner, signal) {
+    const [courses, games] = await Promise.all([coursesApi.list(signal), gamesApi.listAll(signal)]);
+    return { courses, games };
+  },
+  reset() {
+    Object.assign(newCourse, { code: '', title: '', description: '' });
+    showCreateForm.value = false;
+    createError.value = null;
+    fieldErrors.value = {};
+  },
+});
+const courses = computed(() => data.value?.courses ?? []);
+const games = computed(() => data.value?.games ?? []);
 const filteredCourses = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase();
+  const query = searchQuery.value.trim().toLowerCase();
   return courses.value.filter((course) => {
     const matchesStatus = statusFilter.value === 'all' || course.status === statusFilter.value;
-    const matchesQuery =
-      !q ||
-      course.title.toLowerCase().includes(q) ||
-      course.code.toLowerCase().includes(q);
+    const matchesQuery = course.title.toLowerCase().includes(query) || course.code.toLowerCase().includes(query);
     return matchesStatus && matchesQuery;
   });
 });
-
 const stats = computed(() => ({
   totalCourses: courses.value.length,
   totalGames: games.value.length,
-  draftGames: games.value.filter((g) => g.status === 'draft').length,
-  publishedGames: games.value.filter((g) => g.status === 'published').length,
+  draftGames: games.value.filter((game) => game.status === 'draft').length,
+  publishedGames: games.value.filter((game) => game.status === 'published').length,
 }));
+useUnsavedGuard(computed(() =>
+  newCourse.code !== '' || newCourse.title !== '' || newCourse.description !== '',
+));
 
-async function loadDashboard(): Promise<void> {
-  loading.value = true;
-  loadError.value = null;
-
-  try {
-    const [coursesRes, gamesRes] = await Promise.all([
-      coursesApi.list(),
-      gamesApi.listAll(),
-    ]);
-    courses.value = coursesRes;
-    games.value = gamesRes;
-  } catch (err) {
-    loadError.value =
-      err instanceof ApiClientError ? err.message : 'Failed to load dashboard data.';
-  } finally {
-    loading.value = false;
-  }
-}
-
-async function handleCreateCourse(): Promise<void> {
+function handleCreateCourse(): void {
+  if (!canMutate.value || !showCreateForm.value) return;
   createError.value = null;
   fieldErrors.value = {};
-
   if (!newCourse.code.trim() || !newCourse.title.trim()) {
     createError.value = 'Course code and title are required.';
     return;
   }
 
-  creating.value = true;
-  try {
-    const res = await coursesApi.create({
-      code: newCourse.code.trim(),
-      title: newCourse.title.trim(),
-      description: newCourse.description.trim() || null,
-    });
-    courses.value = [res.data, ...courses.value.filter((course) => course.id !== res.data.id)];
-    newCourse.code = '';
-    newCourse.title = '';
-    newCourse.description = '';
+  void mutate('create', () => coursesApi.create({
+    code: newCourse.code.trim(),
+    title: newCourse.title.trim(),
+    description: newCourse.description.trim() || null,
+  }), ({ data: added }) => {
+    data.value = { courses: [added, ...courses.value.filter((course) => course.id !== added.id)], games: games.value };
+    Object.assign(newCourse, { code: '', title: '', description: '' });
     showCreateForm.value = false;
-  } catch (err) {
-    if (err instanceof ApiClientError) {
-      createError.value = err.message;
-      fieldErrors.value = err.fieldErrors;
-    } else {
-      createError.value = 'Unable to create course.';
-    }
-  } finally {
-    creating.value = false;
-  }
+  }, (error) => {
+    createError.value = requestMessage(error, 'Unable to create course.');
+    fieldErrors.value = validationErrors(error);
+  });
 }
-
-onMounted(() => {
-  if (canAuthor.value) {
-    void loadDashboard();
-  } else {
-    loading.value = false;
-  }
-});
 </script>
 
 <template>
@@ -127,6 +93,7 @@ onMounted(() => {
           type="button"
           class="btn-primary"
           data-testid="toggle-create-course"
+          :disabled="!canMutate"
           @click="showCreateForm = !showCreateForm"
         >
           {{ showCreateForm ? 'Close Form' : '+ New Course' }}
@@ -159,22 +126,23 @@ onMounted(() => {
           <div class="form-grid">
             <label>
               <span>Course Code *</span>
-              <input v-model="newCourse.code" type="text" placeholder="e.g. CS101" />
+              <input v-model="newCourse.code" type="text" placeholder="e.g. CS101" :disabled="!canMutate" />
               <small v-if="fieldErrors.code" class="field-err">{{ fieldErrors.code[0] }}</small>
             </label>
             <label>
               <span>Title *</span>
-              <input v-model="newCourse.title" type="text" placeholder="Intro to Algorithms" />
+              <input v-model="newCourse.title" type="text" placeholder="Intro to Algorithms" :disabled="!canMutate" />
               <small v-if="fieldErrors.title" class="field-err">{{ fieldErrors.title[0] }}</small>
             </label>
           </div>
           <label class="full-field">
             <span>Description</span>
-            <textarea v-model="newCourse.description" rows="2" placeholder="Optional course summary" />
+            <textarea v-model="newCourse.description" rows="2" placeholder="Optional course summary" :disabled="!canMutate" />
+            <small v-if="fieldErrors.description" class="field-err">{{ fieldErrors.description[0] }}</small>
           </label>
           <div class="form-actions">
-            <button type="submit" class="btn-primary" :disabled="creating">
-              {{ creating ? 'Creating...' : 'Create Course' }}
+            <button type="submit" class="btn-primary" :disabled="!canMutate">
+              {{ pending === 'create' ? 'Creating...' : 'Create Course' }}
             </button>
           </div>
         </form>
@@ -199,11 +167,12 @@ onMounted(() => {
         </div>
 
         <p v-if="loading" data-testid="loading-state">Loading courses...</p>
-        <p v-else-if="loadError" role="alert" class="error-banner" data-testid="error-state">
-          {{ loadError }}
-        </p>
+        <div v-else-if="loadError" class="error-banner" data-testid="error-state">
+          <p role="alert">{{ loadError }}</p>
+          <button type="button" class="btn-link" @click="reload">Retry</button>
+        </div>
         <p v-else-if="filteredCourses.length === 0" class="empty-state" data-testid="empty-state">
-          No courses found. Create your first course to start building escape rooms.
+          {{ courses.length === 0 ? 'No courses yet. Create your first course to start building escape rooms.' : 'No courses match these filters.' }}
         </p>
         <div v-else class="course-list">
           <article v-for="course in filteredCourses" :key="course.id" class="course-row">

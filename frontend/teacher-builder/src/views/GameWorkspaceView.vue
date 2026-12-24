@@ -1,173 +1,146 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { ApiClientError } from '../api/client';
 import { gamesApi } from '../api/games';
+import { moveSibling } from '../api/reorder';
 import { roomsApi } from '../api/rooms';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
-import type { Game, Room } from '../types/api';
+import type { Game } from '../types/api';
 
 const route = useRoute();
-const gameId = computed(() => Number(route.params.gameId));
-
-const game = ref<Game | null>(null);
-const rooms = ref<Room[]>([]);
-const loading = ref(true);
-const loadError = ref<string | null>(null);
-
+const gameId = computed(() => routeId(route.params.gameId));
 const editForm = reactive({ title: '', description: '' });
-const isDraft = computed(() => game.value?.status === 'draft');
-const isDirty = computed(
-  () =>
-    game.value !== null &&
-    (editForm.title !== game.value.title ||
-      editForm.description !== (game.value.description ?? '')),
-);
-useUnsavedGuard(isDirty);
-
-const saving = ref(false);
-const saveMessage = ref<string | null>(null);
-const saveError = ref<string | null>(null);
-
-const confirmAction = ref<'publish' | 'archive' | null>(null);
-const lifecycleBusy = ref(false);
-
 const newRoomName = ref('');
 const newRoomDescription = ref('');
-const creatingRoom = ref(false);
+const saveMessage = ref<string | null>(null);
+const saveError = ref<string | null>(null);
 const roomError = ref<string | null>(null);
+const saveFields = ref<Record<string, string[]>>({});
+const roomFields = ref<Record<string, string[]>>({});
+const confirmAction = ref<'publish' | 'archive' | null>(null);
 
-async function loadGameWorkspace(): Promise<void> {
-  loading.value = true;
-  loadError.value = null;
-
-  try {
-    const [gameRes, roomsRes] = await Promise.all([
-      gamesApi.get(gameId.value),
-      roomsApi.list(gameId.value),
-    ]);
-    game.value = gameRes.data;
-    editForm.title = gameRes.data.title;
-    editForm.description = gameRes.data.description ?? '';
-    rooms.value = roomsRes;
-  } catch (err) {
-    loadError.value =
-      err instanceof ApiClientError ? err.message : 'Unable to load game workspace.';
-  } finally {
-    loading.value = false;
-  }
+function fillGame(game: Game): void {
+  editForm.title = game.title;
+  editForm.description = game.description ?? '';
 }
 
-async function handleSaveGame(): Promise<void> {
-  saveError.value = null;
-  saveMessage.value = null;
-  saving.value = true;
+function gameChanged(game: Game): boolean {
+  return editForm.title !== game.title || editForm.description !== (game.description ?? '');
+}
 
-  try {
-    const res = await gamesApi.update(gameId.value, {
-      title: editForm.title.trim(),
-      description: editForm.description.trim() || null,
-    });
-    game.value = res.data;
-    editForm.title = res.data.title;
-    editForm.description = res.data.description ?? '';
+const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(gameId, {
+  invalidMessage: 'Invalid game ID.',
+  loadMessage: 'Unable to load game workspace.',
+  async load(id, signal) {
+    const [game, rooms] = await Promise.all([gamesApi.get(id, signal), roomsApi.list(id, signal)]);
+    if (game.data.id !== id) throw new Error('Unexpected game identity');
+    return { game: game.data, rooms };
+  },
+  loaded(current, previous) {
+    if (!previous || !gameChanged(previous.game)) fillGame(current.game);
+  },
+  reset() {
+    Object.assign(editForm, { title: '', description: '' });
+    newRoomName.value = newRoomDescription.value = '';
+    confirmAction.value = saveMessage.value = saveError.value = roomError.value = null;
+    saveFields.value = roomFields.value = {};
+  },
+});
+const game = computed(() => data.value?.game);
+const rooms = computed(() => data.value?.rooms ?? []);
+const isDraft = computed(() => game.value?.status === 'draft');
+const isDirty = computed(() => isDraft.value && game.value !== undefined && gameChanged(game.value));
+useUnsavedGuard(computed(() =>
+  isDirty.value || (isDraft.value && (newRoomName.value !== '' || newRoomDescription.value !== '')),
+));
+
+function handleSaveGame(): void {
+  if (!isDraft.value || !canMutate.value || !isDirty.value) return;
+  saveError.value = saveMessage.value = null;
+  saveFields.value = {};
+  void mutate('save', ({ identity }) => gamesApi.update(identity, {
+    title: editForm.title.trim(),
+    description: editForm.description.trim() || null,
+  }), ({ data: updated }) => {
+    data.value = { ...data.value!, game: updated };
+    fillGame(updated);
     saveMessage.value = 'Game saved.';
-  } catch (err) {
-    saveError.value = err instanceof ApiClientError ? err.message : 'Unable to save game.';
-  } finally {
-    saving.value = false;
-  }
+  }, (error) => {
+    saveError.value = requestMessage(error, 'Unable to save game.');
+    saveFields.value = validationErrors(error);
+  });
 }
 
-async function executeLifecycleAction(): Promise<void> {
-  if (!confirmAction.value) {
-    return;
-  }
-  lifecycleBusy.value = true;
-  saveError.value = null;
-  saveMessage.value = null;
-
-  try {
-    const res =
-      confirmAction.value === 'publish'
-        ? await gamesApi.publish(gameId.value)
-        : await gamesApi.archive(gameId.value);
-    game.value = res.data;
-    saveMessage.value =
-      confirmAction.value === 'publish' ? 'Game published.' : 'Game archived.';
-  } catch (err) {
-    saveError.value =
-      err instanceof ApiClientError ? err.message : 'Lifecycle transition failed.';
-  } finally {
-    lifecycleBusy.value = false;
-    confirmAction.value = null;
-  }
+function executeLifecycleAction(): void {
+  const action = confirmAction.value;
+  if (!canMutate.value || !action ||
+      (action === 'publish' ? !isDraft.value : game.value?.status === 'archived')) return;
+  confirmAction.value = null;
+  saveError.value = saveMessage.value = null;
+  saveFields.value = {};
+  void mutate(action, ({ identity }) => gamesApi[action](identity), ({ data: updated }) => {
+    data.value = { ...data.value!, game: updated };
+    fillGame(updated);
+    newRoomName.value = newRoomDescription.value = '';
+    saveMessage.value = action === 'publish' ? 'Game published.' : 'Game archived.';
+  }, (error) => {
+    saveError.value = requestMessage(error, 'Lifecycle transition failed.');
+  });
 }
 
-async function handleCreateRoom(): Promise<void> {
+function handleCreateRoom(): void {
+  if (!isDraft.value || !canMutate.value) return;
   roomError.value = null;
+  roomFields.value = {};
   if (!newRoomName.value.trim()) {
     roomError.value = 'Room name is required.';
     return;
   }
 
-  creatingRoom.value = true;
-  try {
-    const res = await roomsApi.create(gameId.value, {
-      name: newRoomName.value.trim(),
-      description: newRoomDescription.value.trim() || null,
-    });
-    rooms.value = [...rooms.value, res.data];
-    newRoomName.value = '';
-    newRoomDescription.value = '';
-  } catch (err) {
-    roomError.value = err instanceof ApiClientError ? err.message : 'Unable to create room.';
-  } finally {
-    creatingRoom.value = false;
-  }
+  void mutate('room-create', ({ identity }) => roomsApi.create(identity, {
+    name: newRoomName.value.trim(),
+    description: newRoomDescription.value.trim() || null,
+  }), ({ data: added }) => {
+    const items = rooms.value.filter((room) => room.id !== added.id);
+    data.value = { ...data.value!, rooms: [...items, added].sort((a, b) => a.sort_order - b.sort_order) };
+    newRoomName.value = newRoomDescription.value = '';
+  }, (error) => {
+    roomError.value = requestMessage(error, 'Unable to create room.');
+    roomFields.value = validationErrors(error);
+  });
 }
 
-async function handleMoveRoom(index: number, direction: -1 | 1): Promise<void> {
-  const targetIndex = index + direction;
-  if (targetIndex < 0 || targetIndex >= rooms.value.length) {
-    return;
-  }
-  const reordered = [...rooms.value];
-  const [moved] = reordered.splice(index, 1);
-  if (!moved) {
-    return;
-  }
-  reordered.splice(targetIndex, 0, moved);
+function handleMoveRoom(roomId: number, direction: -1 | 1): void {
+  if (!isDraft.value || !canMutate.value) return;
   roomError.value = null;
-
-  try {
-    const res = await roomsApi.reorder(
-      gameId.value,
-      reordered.map((r) => r.id),
-    );
-    rooms.value = res.data;
-  } catch (err) {
-    roomError.value = err instanceof ApiClientError ? err.message : 'Failed to reorder rooms.';
-  }
+  roomFields.value = {};
+  void mutate('room-reorder', ({ identity, signal, data: snapshot }) => moveSibling(
+    snapshot.rooms, roomId, direction, signal,
+    () => roomsApi.list(identity, signal),
+    (ids) => roomsApi.reorder(identity, ids),
+  ), ({ items, changed }) => {
+    data.value = { ...data.value!, rooms: items };
+    if (changed) roomError.value = 'The room order changed. Review the list and try the move again.';
+  }, (error) => {
+    roomError.value = requestMessage(error, 'Failed to reorder rooms.');
+  }, true);
 }
 
-async function handleDeleteRoom(roomId: number): Promise<void> {
+function handleDeleteRoom(roomId: number): void {
+  if (!isDraft.value || !canMutate.value || !rooms.value.some((room) => room.id === roomId)) return;
   roomError.value = null;
-  try {
-    await roomsApi.remove(gameId.value, roomId);
-    rooms.value = rooms.value.filter((r) => r.id !== roomId);
-  } catch (err) {
-    roomError.value = err instanceof ApiClientError ? err.message : 'Failed to delete room.';
-  }
+  roomFields.value = {};
+  void mutate('room-delete', ({ identity }) => roomsApi.remove(identity, roomId), () => {
+    data.value = { ...data.value!, rooms: rooms.value.filter((room) => room.id !== roomId) };
+  }, (error) => {
+    roomError.value = requestMessage(error, 'Failed to delete room.');
+  });
 }
-
-onMounted(() => {
-  void loadGameWorkspace();
-});
 </script>
 
 <template>
@@ -181,7 +154,10 @@ onMounted(() => {
     />
 
     <p v-if="loading">Loading game workspace...</p>
-    <p v-else-if="loadError" role="alert" class="error-banner">{{ loadError }}</p>
+    <div v-else-if="loadError" class="error-banner">
+      <p role="alert">{{ loadError }}</p>
+      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
+    </div>
 
     <template v-else-if="game">
       <div v-if="!isDraft" class="info-banner" data-testid="readonly-banner">
@@ -204,6 +180,7 @@ onMounted(() => {
               type="button"
               class="btn-primary"
               data-testid="publish-game-btn"
+              :disabled="!canMutate"
               @click="confirmAction = 'publish'"
             >
               Publish Game
@@ -213,6 +190,7 @@ onMounted(() => {
               type="button"
               class="btn-danger"
               data-testid="archive-game-btn"
+              :disabled="!canMutate"
               @click="confirmAction = 'archive'"
             >
               Archive Game
@@ -222,23 +200,26 @@ onMounted(() => {
 
         <p v-if="saveMessage" class="success-banner">{{ saveMessage }}</p>
         <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
+        <p v-if="pending === 'publish' || pending === 'archive'" role="status">Updating game status…</p>
 
         <form @submit.prevent="handleSaveGame">
           <label class="field">
             <span>Game Title</span>
-            <input v-model="editForm.title" type="text" :disabled="!isDraft" />
+            <input v-model="editForm.title" type="text" :disabled="!isDraft || !canMutate" />
+            <small v-if="saveFields.title">{{ saveFields.title[0] }}</small>
           </label>
           <label class="field">
             <span>Description</span>
-            <textarea v-model="editForm.description" rows="2" :disabled="!isDraft" />
+            <textarea v-model="editForm.description" rows="2" :disabled="!isDraft || !canMutate" />
+            <small v-if="saveFields.description">{{ saveFields.description[0] }}</small>
           </label>
           <button
             v-if="isDraft"
             type="submit"
             class="btn-primary"
-            :disabled="saving || !isDirty"
+            :disabled="!canMutate || !isDirty"
           >
-            {{ saving ? 'Saving...' : 'Save Changes' }}
+            {{ pending === 'save' ? 'Saving...' : 'Save Changes' }}
           </button>
         </form>
       </section>
@@ -246,12 +227,15 @@ onMounted(() => {
       <section class="card">
         <h2>Rooms ({{ rooms.length }})</h2>
         <p v-if="roomError" role="alert" class="error-banner">{{ roomError }}</p>
+        <p v-if="pending === 'room-reorder' || pending === 'room-delete'" role="status">Updating rooms…</p>
 
         <form v-if="isDraft" class="inline-form" @submit.prevent="handleCreateRoom">
-          <input v-model="newRoomName" type="text" placeholder="New room name" aria-label="Room Name" />
-          <input v-model="newRoomDescription" type="text" placeholder="Optional description" aria-label="Room Description" />
-          <button type="submit" class="btn-primary" :disabled="creatingRoom">
-            {{ creatingRoom ? 'Adding...' : '+ Add Room' }}
+          <input v-model="newRoomName" type="text" placeholder="New room name" aria-label="Room Name" :disabled="!canMutate" />
+          <small v-if="roomFields.name">{{ roomFields.name[0] }}</small>
+          <input v-model="newRoomDescription" type="text" placeholder="Optional description" aria-label="Room Description" :disabled="!canMutate" />
+          <small v-if="roomFields.description">{{ roomFields.description[0] }}</small>
+          <button type="submit" class="btn-primary" :disabled="!canMutate">
+            {{ pending === 'room-create' ? 'Adding...' : '+ Add Room' }}
           </button>
         </form>
 
@@ -267,7 +251,8 @@ onMounted(() => {
                 v-if="isDraft && idx > 0"
                 type="button"
                 class="btn-secondary"
-                @click="handleMoveRoom(idx, -1)"
+                :disabled="!canMutate"
+                @click="handleMoveRoom(room.id, -1)"
               >
                 ↑
               </button>
@@ -275,7 +260,8 @@ onMounted(() => {
                 v-if="isDraft && idx < rooms.length - 1"
                 type="button"
                 class="btn-secondary"
-                @click="handleMoveRoom(idx, 1)"
+                :disabled="!canMutate"
+                @click="handleMoveRoom(room.id, 1)"
               >
                 ↓
               </button>
@@ -286,6 +272,7 @@ onMounted(() => {
                 v-if="isDraft"
                 type="button"
                 class="btn-danger-sm"
+                :disabled="!canMutate"
                 @click="handleDeleteRoom(room.id)"
               >
                 Delete
@@ -304,7 +291,7 @@ onMounted(() => {
             : 'Archiving hides this game from new student access.'
         "
         :confirm-label="confirmAction === 'publish' ? 'Publish' : 'Archive'"
-        :busy="lifecycleBusy"
+        :busy="pending === 'publish' || pending === 'archive'"
         @confirm="executeLifecycleAction"
         @cancel="confirmAction = null"
       />
