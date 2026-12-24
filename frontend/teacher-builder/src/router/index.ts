@@ -3,6 +3,7 @@ import { useAuthStore } from '../stores/authStore';
 import type { UserRole } from '../types/api';
 import CourseDetailView from '../views/CourseDetailView.vue';
 import DashboardView from '../views/DashboardView.vue';
+import GamePreviewView from '../views/GamePreviewView.vue';
 import GameWorkspaceView from '../views/GameWorkspaceView.vue';
 import LoginView from '../views/LoginView.vue';
 import RoomEditorView from '../views/RoomEditorView.vue';
@@ -30,6 +31,12 @@ const routes: RouteRecordRaw[] = [
     path: '/games/:gameId',
     name: 'game-workspace',
     component: GameWorkspaceView,
+    meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
+  },
+  {
+    path: '/games/:gameId/preview',
+    name: 'game-preview',
+    component: GamePreviewView,
     meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
   },
   {

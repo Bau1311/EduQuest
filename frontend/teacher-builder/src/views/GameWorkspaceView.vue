@@ -196,6 +196,9 @@ onMounted(() => {
             <span class="meta-text">v{{ game.version }}</span>
           </div>
           <div class="actions-row">
+            <RouterLink :to="`/games/${game.id}/preview`" class="btn-secondary">
+              Preview Structure
+            </RouterLink>
             <button
               v-if="game.status === 'draft'"
               type="button"
