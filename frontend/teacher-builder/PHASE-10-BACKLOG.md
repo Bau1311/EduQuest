@@ -6,7 +6,7 @@ Branch `work/teacher-builder` starts from `399df81df3a52b1d75494a9ef8e418141ae4d
 | --- | --- | --- | --- |
 | T1 | Independent | Completed | Existing API pagination, route isolation, request lifecycle, session expiry, unsaved changes and regressions. |
 | T2 | Independent | Completed | App shell, shared tokens, accessible navigation, Dashboard, course and game directories, and course enrollment workflows. Verified by 36 automated tests, type-check and production build. |
-| T3 | Independent | In progress | Room workspace, object coordinate canvas, room and object inspectors, generic challenge metadata UI and structural preview. |
+| T3 | Independent | Paused before integration | Preserved standalone `RoomCanvas`, `JsonConfigField` and `ChallengeAuthoringPanel` prototypes. Room workspace, inspectors and preview wiring await the Technical Leader's implementation prompt. |
 | T1 / T3 | Contract-dependent | Waiting for approved contract | Safe challenge author responses and protection for existing answers (CR-01). |
 | T1 / T3 | Blocked | Waiting for approved contract | Challenge author integration and pagination require the secret-safe CR-01 response. |
 | T3 | Contract-dependent | Waiting for approved contract | Room Layout and type-specific Challenge Config schemas. |
