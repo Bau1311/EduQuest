@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CourseController;
 use App\Http\Controllers\Api\V1\EnrollmentController;
+use App\Http\Controllers\Api\V1\GameController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +38,9 @@ Route::prefix('auth')->group(function (): void {
 Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
     Route::get('/courses', [CourseController::class, 'index']);
     Route::get('/courses/{course}', [CourseController::class, 'show']);
+    Route::get('/courses/{course}/games', [GameController::class, 'indexByCourse']);
+    Route::get('/games', [GameController::class, 'index']);
+    Route::get('/games/{game}', [GameController::class, 'show']);
 
     Route::middleware('role:teacher,admin')->group(function (): void {
         Route::post('/courses', [CourseController::class, 'store']);
@@ -46,6 +50,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::get('/courses/{course}/enrollments', [EnrollmentController::class, 'index']);
         Route::post('/courses/{course}/enrollments', [EnrollmentController::class, 'store']);
         Route::patch('/courses/{course}/enrollments/{enrollment}', [EnrollmentController::class, 'update']);
+
+        Route::post('/courses/{course}/games', [GameController::class, 'store']);
+        Route::patch('/games/{game}', [GameController::class, 'update']);
+        Route::post('/games/{game}/publish', [GameController::class, 'publish']);
+        Route::post('/games/{game}/archive', [GameController::class, 'archive']);
     });
 
     Route::prefix('admin')->middleware('role:admin')->group(function (): void {

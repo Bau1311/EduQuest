@@ -44,6 +44,11 @@ class Course extends Model
         return $this->hasMany(Enrollment::class);
     }
 
+    public function games(): HasMany
+    {
+        return $this->hasMany(Game::class);
+    }
+
     public function isOwnedBy(User $user): bool
     {
         return $this->teacher_id === $user->id;
