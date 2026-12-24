@@ -23,6 +23,7 @@ class ChallengeEngine
 {
     public function __construct(
         private readonly GameEngine $gameEngine,
+        private readonly ScoringEngine $scoringEngine,
     ) {}
 
     /**
@@ -72,6 +73,8 @@ class ChallengeEngine
                         'is_correct' => $existingAttempt->is_correct,
                         'is_completed' => $alreadyCompleted,
                         'newly_completed' => false,
+                        'score_awarded' => 0,
+                        'xp_awarded' => 0,
                         'attempts_count' => ChallengeAttempt::query()
                             ->where('game_session_id', $lockedSession->id)
                             ->where('challenge_id', $challenge->id)
@@ -102,6 +105,8 @@ class ChallengeEngine
             $attempt->save();
 
             $newlyCompleted = false;
+            $scoreAwarded = 0;
+            $xpAwarded = 0;
             $alreadyCompleted = ChallengeCompletion::query()
                 ->where('game_session_id', $lockedSession->id)
                 ->where('challenge_id', $challenge->id)
@@ -115,6 +120,15 @@ class ChallengeEngine
                 $completion->xp_awarded = 0;
                 $completion->completed_at = now();
                 $completion->save();
+
+                $awarded = $this->scoringEngine->awardForChallenge(
+                    $lockedSession,
+                    $challenge,
+                    $completion,
+                    $attempt->attempt_number,
+                );
+                $scoreAwarded = $awarded['score_awarded'];
+                $xpAwarded = $awarded['xp_awarded'];
                 $newlyCompleted = true;
             }
 
@@ -123,6 +137,8 @@ class ChallengeEngine
                 'is_correct' => $isCorrect,
                 'is_completed' => $alreadyCompleted || $newlyCompleted,
                 'newly_completed' => $newlyCompleted,
+                'score_awarded' => $scoreAwarded,
+                'xp_awarded' => $xpAwarded,
                 'attempts_count' => $attempt->attempt_number,
                 'feedback' => $isCorrect
                     ? 'Challenge completed.'

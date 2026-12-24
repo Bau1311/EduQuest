@@ -56,6 +56,8 @@ class ChallengeSubmissionController extends Controller
                 'challenge_id' => $challenge->id,
                 'is_correct' => $result['is_correct'],
                 'is_completed' => $result['is_completed'],
+                'score_awarded' => $result['score_awarded'],
+                'xp_awarded' => $result['xp_awarded'],
                 'attempts_count' => $result['attempts_count'],
                 'feedback' => $result['feedback'],
                 'session' => (new GameSessionResource($result['session']))->resolve(),
