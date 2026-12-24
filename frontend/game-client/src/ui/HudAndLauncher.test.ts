@@ -60,7 +60,75 @@ describe('Phase 5.5: GameLauncherOverlay & HudOverlays', () => {
     await launcher.show();
 
     expect(container.textContent).toContain('Backend down');
-    expect(container.querySelector('[data-testid="launcher-retry"]')).not.toBeNull();
+    const retryBtn = container.querySelector('[data-testid="launcher-retry"]') as HTMLButtonElement;
+    expect(retryBtn).not.toBeNull();
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: 7,
+              course_id: 1,
+              title: 'Recovered Room',
+              description: null,
+              status: 'published',
+              version: 1,
+              published_at: null,
+            },
+          ],
+          meta: { current_page: 1, last_page: 1 },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    retryBtn.click();
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Recovered Room');
+    });
+  });
+
+  it('cancels in-flight launcher request on hide and ignores stale responses', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    let resolveFirst: ((res: Response) => void) | null = null;
+
+    fetchMock.mockImplementationOnce((_url: string, init?: RequestInit) => {
+      capturedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((resolve) => {
+        resolveFirst = resolve;
+      });
+    });
+
+    const container = document.createElement('div');
+    const launcher = new GameLauncherOverlay(container, vi.fn());
+    const pendingShow = launcher.show();
+
+    launcher.hide();
+    expect(capturedSignal?.aborted).toBe(true);
+
+    resolveFirst!(
+      new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: 99,
+              course_id: 1,
+              title: 'Stale Game',
+              description: null,
+              status: 'published',
+              version: 1,
+              published_at: null,
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await pendingShow;
+    expect(container.style.display).toBe('none');
+    expect(container.textContent).toBe('');
   });
 
   it('renders pause menu, resumes, and triggers exit callback', () => {

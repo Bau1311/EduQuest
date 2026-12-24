@@ -51,8 +51,12 @@ export async function triggerObjectInteraction(
 
   const session = runtimeState.getState().session;
   if (session && (obj.type === 'key' || obj.config?.collectible === true || obj.type === 'door')) {
+    const activeSessionId = session.id;
     try {
-      const res = await gameplaySessionService.interact(session.id, obj.id);
+      const res = await gameplaySessionService.interact(activeSessionId, obj.id);
+      if (runtimeState.getState().session?.id !== activeSessionId) {
+        return;
+      }
       runtimeState.setSession(res.session);
       runtimeState.openObjectNotice({
         title: obj.name,
@@ -61,6 +65,9 @@ export async function triggerObjectInteraction(
           : `Interacted with ${obj.name}.`,
       });
     } catch (err) {
+      if (runtimeState.getState().session?.id !== activeSessionId) {
+        return;
+      }
       runtimeState.openObjectNotice({
         title: obj.name,
         message: err instanceof ApiClientError ? err.message : 'Interaction denied.',

@@ -70,11 +70,16 @@ class RuntimeStateService {
   }
 
   setBundle(bundle: LoadedGameBundle | null, session: GameSessionData | null = null): void {
+    const resumedRoomIndex =
+      bundle && session?.current_room_id != null
+        ? bundle.rooms.findIndex((r) => r.room.id === session.current_room_id)
+        : -1;
+
     this.state = {
       ...this.state,
       bundle,
       session,
-      currentRoomIndex: 0,
+      currentRoomIndex: resumedRoomIndex >= 0 ? resumedRoomIndex : 0,
       isPaused: false,
       activeChallenge: null,
       activeObjectNotice: null,

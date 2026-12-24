@@ -1,19 +1,37 @@
-import { apiClient } from '../api/client';
+import { apiClient, ApiClientError } from '../api/client';
 import type {
   ApiResponse,
   ChallengeSubmitResponseData,
   GameSessionData,
+  RequestOptions,
 } from '../types/api';
 
+function assertValidSession(session: unknown): GameSessionData {
+  if (
+    typeof session !== 'object' ||
+    session === null ||
+    typeof (session as GameSessionData).id !== 'number' ||
+    typeof (session as GameSessionData).game_id !== 'number'
+  ) {
+    throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid game session payload from server.');
+  }
+  return session as GameSessionData;
+}
+
 export const gameplaySessionService = {
-  async startOrResume(gameId: number): Promise<GameSessionData> {
-    const res = await apiClient.post<ApiResponse<GameSessionData>>(`/games/${gameId}/sessions`);
-    return res.data;
+  async startOrResume(gameId: number, options?: RequestOptions): Promise<GameSessionData> {
+    const res = await apiClient.post<ApiResponse<GameSessionData>>(
+      `/games/${gameId}/sessions`,
+      undefined,
+      options,
+    );
+    return assertValidSession(res?.data);
   },
 
   async interact(
     sessionId: number,
     gameObjectId: number,
+    options?: RequestOptions,
   ): Promise<{ collectedItemName: string | null; session: GameSessionData }> {
     const res = await apiClient.post<
       ApiResponse<{
@@ -21,11 +39,11 @@ export const gameplaySessionService = {
         collected_item: { name: string } | null;
         session: GameSessionData;
       }>
-    >(`/sessions/${sessionId}/interact`, { game_object_id: gameObjectId });
+    >(`/sessions/${sessionId}/interact`, { game_object_id: gameObjectId }, options);
 
     return {
       collectedItemName: res.data.collected_item?.name ?? null,
-      session: res.data.session,
+      session: assertValidSession(res.data.session),
     };
   },
 
@@ -34,29 +52,42 @@ export const gameplaySessionService = {
     challengeId: number,
     answer: string | string[],
     idempotencyKey: string,
+    options?: RequestOptions,
   ): Promise<ChallengeSubmitResponseData> {
     const res = await apiClient.post<ApiResponse<ChallengeSubmitResponseData>>(
       `/sessions/${sessionId}/challenges/${challengeId}/submit`,
       { answer, idempotency_key: idempotencyKey },
+      options,
     );
     return res.data;
   },
 
-  async enterRoom(sessionId: number, roomId: number): Promise<GameSessionData> {
+  async enterRoom(
+    sessionId: number,
+    roomId: number,
+    options?: RequestOptions,
+  ): Promise<GameSessionData> {
     const res = await apiClient.post<ApiResponse<GameSessionData>>(
       `/sessions/${sessionId}/rooms/${roomId}/enter`,
+      undefined,
+      options,
     );
-    return res.data;
+    return assertValidSession(res?.data);
   },
 
-  async completeSession(sessionId: number): Promise<GameSessionData> {
+  async completeSession(sessionId: number, options?: RequestOptions): Promise<GameSessionData> {
     const res = await apiClient.post<ApiResponse<GameSessionData>>(
       `/sessions/${sessionId}/complete`,
+      undefined,
+      options,
     );
-    return res.data;
+    return assertValidSession(res?.data);
   },
 
-  async getResults(sessionId: number): Promise<{
+  async getResults(
+    sessionId: number,
+    options?: RequestOptions,
+  ): Promise<{
     game_title: string | null;
     status: string;
     total_score: number;
@@ -73,7 +104,7 @@ export const gameplaySessionService = {
         challenges_completed: number;
         challenges_total: number;
       }>
-    >(`/sessions/${sessionId}/results`);
+    >(`/sessions/${sessionId}/results`, options);
     return res.data;
   },
 };

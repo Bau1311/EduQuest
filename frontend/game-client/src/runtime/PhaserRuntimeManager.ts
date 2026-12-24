@@ -14,7 +14,7 @@ export class PhaserRuntimeManager {
     return this.activeGameId;
   }
 
-  start(parent: string | HTMLElement, gameId: number): void {
+  start(parent: string | HTMLElement, gameId: number, onExitToLauncher?: () => void): void {
     if (this.game !== null) {
       this.destroy();
     }
@@ -23,6 +23,9 @@ export class PhaserRuntimeManager {
     const config = createGameConfig(parent);
     this.game = new Phaser.Game(config);
     this.game.registry.set('gameId', gameId);
+    if (onExitToLauncher && this.game.events) {
+      this.game.events.once('exit-to-launcher', onExitToLauncher);
+    }
   }
 
   destroy(): void {

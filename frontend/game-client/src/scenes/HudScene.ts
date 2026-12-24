@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ApiClientError } from '../api/client';
+import { ApiClientError, isAbortError } from '../api/client';
 import { gameplaySessionService } from '../services/gameplaySessionService';
 import { runtimeState, type RuntimeUiState } from '../services/runtimeState';
 import { SCENE_KEYS } from './BootScene';
@@ -10,6 +10,8 @@ export class HudScene extends Phaser.Scene {
   private statsText: Phaser.GameObjects.Text | null = null;
   private promptText: Phaser.GameObjects.Text | null = null;
   private unsubscribe: (() => void) | null = null;
+  private pendingActionController: AbortController | null = null;
+  private actionSeq = 0;
 
   constructor() {
     super({ key: SCENE_KEYS.HUD });
@@ -120,9 +122,18 @@ export class HudScene extends Phaser.Scene {
     });
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.cancelPendingAction();
       this.unsubscribe?.();
       this.unsubscribe = null;
     });
+  }
+
+  private cancelPendingAction(): void {
+    this.actionSeq += 1;
+    if (this.pendingActionController) {
+      this.pendingActionController.abort();
+      this.pendingActionController = null;
+    }
   }
 
   private async switchRoom(delta: number): Promise<void> {
@@ -138,11 +149,33 @@ export class HudScene extends Phaser.Scene {
       return;
     }
 
+    this.cancelPendingAction();
+    const seq = ++this.actionSeq;
+    const controller = new AbortController();
+    this.pendingActionController = controller;
+    const sessionId = state.session.id;
+
     try {
-      const updated = await gameplaySessionService.enterRoom(state.session.id, targetBundle.room.id);
+      const updated = await gameplaySessionService.enterRoom(
+        sessionId,
+        targetBundle.room.id,
+        { signal: controller.signal },
+      );
+      if (
+        seq !== this.actionSeq ||
+        controller.signal.aborted ||
+        runtimeState.getState().session?.id !== sessionId
+      ) {
+        return;
+      }
+      this.pendingActionController = null;
       runtimeState.setSession(updated);
       runtimeState.setRoomIndex(targetIdx);
     } catch (err) {
+      if (seq !== this.actionSeq || controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      this.pendingActionController = null;
       runtimeState.openObjectNotice({
         title: 'Room Locked',
         message: err instanceof ApiClientError ? err.message : 'Cannot enter this room yet.',
@@ -156,15 +189,45 @@ export class HudScene extends Phaser.Scene {
       return;
     }
 
+    this.cancelPendingAction();
+    const seq = ++this.actionSeq;
+    const controller = new AbortController();
+    this.pendingActionController = controller;
+    const sessionId = session.id;
+
     try {
-      const completed = await gameplaySessionService.completeSession(session.id);
+      const completed = await gameplaySessionService.completeSession(sessionId, {
+        signal: controller.signal,
+      });
+      if (
+        seq !== this.actionSeq ||
+        controller.signal.aborted ||
+        runtimeState.getState().session?.id !== sessionId
+      ) {
+        return;
+      }
       runtimeState.setSession(completed);
-      const results = await gameplaySessionService.getResults(session.id);
+
+      const results = await gameplaySessionService.getResults(sessionId, {
+        signal: controller.signal,
+      });
+      if (
+        seq !== this.actionSeq ||
+        controller.signal.aborted ||
+        runtimeState.getState().session?.id !== sessionId
+      ) {
+        return;
+      }
+      this.pendingActionController = null;
       runtimeState.openObjectNotice({
         title: 'Escape Room Completed!',
         message: `Final Score: ${results.total_score} | Total XP: ${results.total_xp} | Challenges: ${results.challenges_completed}/${results.challenges_total}`,
       });
     } catch (err) {
+      if (seq !== this.actionSeq || controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      this.pendingActionController = null;
       runtimeState.openObjectNotice({
         title: 'Cannot Complete Game',
         message: err instanceof ApiClientError ? err.message : 'Complete all required challenges first.',
