@@ -89,6 +89,11 @@ users (teacher) ──1:N──> courses ──1:N──> games ──1:N──>
 
 ---
 
-## 3. Deferred Domain Entities (Phases 5–6)
-- `items`, `quests`, `unlock_rules`, `game_sessions`, `player_progress`, `inventories`, `scores`, `achievements` remain conceptual until Phase 5–6.
-- Unresolved for Phase 5–6: Tiled JSON map storage format, polymorphic unlock rule schema, and session replay policy.
+## 3. Phase 6 Authoritative Gameplay Tables
+- **`game_sessions`**: `id`, `user_id` (FK `users`), `game_id` (FK `games`), `current_room_id` (nullable FK `rooms`), `status` (`active|completed|abandoned|expired`), `total_score`, `total_xp`, `started_at`, `expires_at`, `completed_at`, `timestamps`. Index: `(user_id, game_id, status)`.
+- **`challenge_attempts`**: `id`, `game_session_id` (FK), `challenge_id` (FK), `idempotency_key` (nullable), `submitted_answer` (`json`), `is_correct` (`boolean`), `attempt_number`, `created_at`, `updated_at`. Unique: `(game_session_id, idempotency_key)`.
+- **`challenge_completions`**: `id`, `game_session_id` (FK), `challenge_id` (FK), `score_awarded`, `xp_awarded`, `completed_at`, `timestamps`. Unique: `(game_session_id, challenge_id)`.
+- **`score_transactions`**: `id`, `game_session_id` (FK), `challenge_id` (nullable FK), `reference_key` (`string(64)`), `score_delta`, `xp_delta`, `reason`, `policy_version`, `created_at`, `updated_at`. Unique: `(game_session_id, reference_key)`.
+- **`reward_grants`**: `id`, `game_session_id` (FK), `reward_code` (`string(64)`), `title`, `metadata` (`json`, nullable), `granted_at`, `timestamps`. Unique: `(game_session_id, reward_code)`.
+- **`session_inventory_items`**: `id`, `game_session_id` (FK), `game_object_id` (FK), `item_key` (`string(64)`), `name`, `quantity`, `is_consumed`, `acquired_at`, `timestamps`. Unique: `(game_session_id, game_object_id)`.
+- **`session_unlocks`**: `id`, `game_session_id` (FK), `unlock_type` (`room|object`), `target_id`, `unlocked_at`, `timestamps`. Unique: `(game_session_id, unlock_type, target_id)`.

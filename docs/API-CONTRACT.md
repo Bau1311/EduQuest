@@ -81,22 +81,15 @@
 - `DELETE /api/v1/rooms/{room}/challenges/{challenge}` — Soft-delete challenge
 - `POST /api/v1/rooms/{room}/challenges/reorder` — Reorder challenges
 
-### 2.6 Player Sessions *(Proposed — Phase 5/6)*
-- `POST /api/v1/games/{game}/sessions` — Start or resume a student `GameSession`
-- `GET /api/v1/sessions/{session}` — Get full authoritative session snapshot (room, objects, quests, inventory, score)
-- `POST /api/v1/sessions/{session}/rooms/{room}/enter` — Validate unlock rules and transition student to target room
-
-### 2.7 Interactions *(Proposed — Phase 6)*
-- `POST /api/v1/sessions/{session}/interact` — Trigger discrete interaction with a `GameObject` (inspect clue, pick up item, unlock door, talk to NPC)
-
-### 2.8 Inventory *(Proposed — Phase 6)*
-- `GET /api/v1/sessions/{session}/inventory` — List items in current session inventory
-- `POST /api/v1/sessions/{session}/inventory/{item}/use` — Use an item on a target object/door
-
-### 2.9 Quests *(Proposed — Phase 6)*
-- `GET /api/v1/sessions/{session}/quests` — List active and completed quests for the session
-
-### 2.10 Progress & Results *(Proposed — Phase 6/7)*
-- `GET /api/v1/sessions/{session}/progress` — Get current progress summary
-- `GET /api/v1/sessions/{session}/results` — Get final completion summary (XP, score, time, achievements)
-- `GET /api/v1/games/{game}/results` — Lecturer view of student results for a game
+### 2.6 Authoritative Gameplay Sessions & Engines *(Phase 6 — `auth:sanctum`, `active`)*
+- `POST /api/v1/games/{game}/sessions` — Start or resume active `GameSession` (checks published + active enrollment)
+- `GET /api/v1/sessions` — List authenticated student's own session history (paginated)
+- `GET /api/v1/sessions/{session}` — Get full authoritative session snapshot (score, xp, inventory, completions, unlocks, rewards)
+- `POST /api/v1/sessions/{session}/interact` — Interact with a `GameObject` (collect item, unlock door/object via `RuleEngine`)
+- `POST /api/v1/sessions/{session}/challenges/{challenge}/submit` — Submit challenge answer for server-authoritative evaluation (`idempotency_key` supported)
+- `GET /api/v1/sessions/{session}/inventory` — List persisted session inventory items
+- `POST /api/v1/sessions/{session}/inventory/{item}/use` — Use/consume a persisted inventory item
+- `POST /api/v1/sessions/{session}/rooms/{room}/enter` — Validate room progression prerequisites and update `current_room_id`
+- `POST /api/v1/sessions/{session}/complete` — Verify all required challenges are completed and finalize session + completion bonus
+- `POST /api/v1/sessions/{session}/abandon` — Mark active session as `abandoned`
+- `GET /api/v1/sessions/{session}/results` — Get safe authoritative completion results for owner student
