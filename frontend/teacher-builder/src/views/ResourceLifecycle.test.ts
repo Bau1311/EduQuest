@@ -136,6 +136,57 @@ it('discards out-of-order preview reads and recovers after an invalid route and 
   wrapper.unmount();
 });
 
+it('loads later enrollment and game pages and restores the server status after a failed update', async () => {
+  const updates: string[] = [];
+  handle((path, init) => {
+    if (path === '/courses/1') return Response.json({ data: course(1) });
+    if (init.method === 'PATCH') {
+      updates.push(path);
+      return Response.json({ error: { code: 'ENROLLMENT_CONFLICT', message: 'Enrollment conflict.' } }, { status: 409 });
+    }
+    if (path.includes('/enrollments')) {
+      const id = path.endsWith('page=1') ? 1 : 2;
+      return page([{ id, course_id: 1, student_id: id * 100, status: 'active' }], id, 2, 2);
+    }
+    const id = path.endsWith('page=1') ? 1 : 2;
+    return page([game(id)], id, 2, 2);
+  });
+
+  const { wrapper } = await open('/courses/1');
+  expect(wrapper.text()).toContain('#200');
+  expect(wrapper.get('a[href="/games/2"]').text()).toContain('Open Builder');
+  await wrapper.findAll('select[aria-label="Enrollment status"]')[1]!.setValue('inactive');
+  await flushPromises();
+  expect(updates).toEqual(['/courses/1/enrollments/2']);
+  expect(wrapper.text()).toContain('Enrollment conflict.');
+  expect((wrapper.findAll('select[aria-label="Enrollment status"]')[1]!.element as HTMLSelectElement).value)
+    .toBe('active');
+  wrapper.unmount();
+});
+
+it('closes a pending lifecycle confirmation and clears the edit form on a game parameter change', async () => {
+  const writes: string[] = [];
+  handle((path, init) => {
+    if (init.method !== 'GET') writes.push(path);
+    if (path === '/games/7') return Response.json({ data: game(7) });
+    if (path === '/games/8') return Response.json({ data: game(8) });
+    return page([]);
+  });
+  vi.stubGlobal('confirm', vi.fn(() => true));
+  const { router, wrapper } = await open('/games/7');
+  await wrapper.get('form input[type="text"]').setValue('Draft title for game 7');
+  await wrapper.get('[data-testid="publish-game-btn"]').trigger('click');
+  const oldPublish = wrapper.get('.dialog-box .btn-danger');
+  await router.push('/games/8');
+  await flushPromises();
+  await oldPublish.trigger('click');
+
+  expect(wrapper.find('.dialog-box').exists()).toBe(false);
+  expect((wrapper.get('form input[type="text"]').element as HTMLInputElement).value).toBe('Game 8');
+  expect(writes).toEqual([]);
+  wrapper.unmount();
+});
+
 it('uses every room page for reorder, serializes writes, and reloads after a conflict', async () => {
   const conflict = deferredResponse();
   const payloads: unknown[] = [];

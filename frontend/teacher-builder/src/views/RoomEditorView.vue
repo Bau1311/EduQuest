@@ -80,8 +80,8 @@ function handleSaveRoom(): void {
     name: editForm.name.trim(),
     description: editForm.description.trim() || null,
     layout: layoutCheck.parsed,
-  }), ({ data: updated }) => {
-    data.value = { ...data.value!, room: updated };
+  }), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, room: updated };
     fillRoom(updated);
     saveMessage.value = 'Room saved.';
   }, (error) => {

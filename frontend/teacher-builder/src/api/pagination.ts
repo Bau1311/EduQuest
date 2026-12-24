@@ -17,9 +17,15 @@ export async function getAllPages<T extends { id: number }>(
       meta.current_page !== page ||
       !Number.isSafeInteger(meta.last_page) ||
       meta.last_page < page ||
+      !Number.isSafeInteger(meta.per_page) ||
+      meta.per_page <= 0 ||
       !Number.isSafeInteger(meta.total) ||
       meta.total < 0 ||
-      (firstPage && (meta.last_page !== firstPage.last_page || meta.total !== firstPage.total))
+      (firstPage && (
+        meta.last_page !== firstPage.last_page ||
+        meta.total !== firstPage.total ||
+        meta.per_page !== firstPage.per_page
+      ))
     ) {
       throw inconsistentPages();
     }

@@ -119,8 +119,12 @@ it('forced logout bypasses a dirty editor and removes all protected content', as
   expect(router.currentRoute.value.name).toBe('login');
   expect(wrapper.text()).toContain('Your session is no longer valid');
   expect(wrapper.text()).not.toContain('Protected course');
-  expect(wrapper.find('[aria-label="Enrollment status"]').exists()).toBe(false);
+  expect(wrapper.find('[data-testid="archive-course-btn"]').exists()).toBe(false);
   expect(auth.state.user).toBeNull();
+  const protectedRequests = fetch.mock.calls.length;
+  await router.push('/courses/1');
+  expect(router.currentRoute.value.name).toBe('login');
+  expect(fetch).toHaveBeenCalledTimes(protectedRequests);
   wrapper.unmount();
 });
 

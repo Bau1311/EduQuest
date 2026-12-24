@@ -65,8 +65,9 @@ function handleCreateCourse(): void {
     code: newCourse.code.trim(),
     title: newCourse.title.trim(),
     description: newCourse.description.trim() || null,
-  }), ({ data: added }) => {
-    data.value = { courses: [added, ...courses.value.filter((course) => course.id !== added.id)], games: games.value };
+  }), ({ data: added }, snapshot) => {
+    const items = snapshot.courses.filter((course) => course.id !== added.id);
+    data.value = { ...snapshot, courses: [added, ...items] };
     Object.assign(newCourse, { code: '', title: '', description: '' });
     showCreateForm.value = false;
   }, (error) => {
@@ -102,7 +103,7 @@ function handleCreateCourse(): void {
 
       <section v-if="!loading && !loadError" class="stats-grid" aria-label="Dashboard Summary">
         <div class="stat-card">
-          <span class="stat-label">Owned Courses</span>
+          <span class="stat-label">Accessible Courses</span>
           <strong class="stat-value" data-testid="stat-courses">{{ stats.totalCourses }}</strong>
         </div>
         <div class="stat-card">
@@ -166,7 +167,7 @@ function handleCreateCourse(): void {
           </div>
         </div>
 
-        <p v-if="loading" data-testid="loading-state">Loading courses...</p>
+        <p v-if="loading" role="status" data-testid="loading-state">Loading courses...</p>
         <div v-else-if="loadError" class="error-banner" data-testid="error-state">
           <p role="alert">{{ loadError }}</p>
           <button type="button" class="btn-link" @click="reload">Retry</button>

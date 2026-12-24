@@ -49,8 +49,8 @@ function handlePublish(): void {
   if (!canMutate.value || !showPublishConfirm.value || game.value?.status !== 'draft') return;
   showPublishConfirm.value = false;
   publishMessage.value = publishError.value = null;
-  void mutate('publish', ({ identity }) => gamesApi.publish(identity), ({ data: updated }) => {
-    data.value = { ...data.value!, game: updated };
+  void mutate('publish', ({ identity }) => gamesApi.publish(identity), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, game: updated };
     publishMessage.value = 'Game published successfully.';
   }, (error) => {
     publishError.value = requestMessage(error, 'Unable to publish game.');
@@ -68,7 +68,7 @@ function handlePublish(): void {
       ]"
     />
 
-    <p v-if="loading">Loading game structure preview...</p>
+    <p v-if="loading" role="status">Loading game structure preview...</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
       <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>

@@ -95,7 +95,7 @@ export class ApiClient {
       signal: requestSignal,
       cache: 'no-store',
     });
-    requestSignal?.throwIfAborted();
+    if (authMode === 'protected') session?.signal.throwIfAborted();
 
     if (!response.ok) {
       let code = 'HTTP_ERROR';
@@ -118,7 +118,7 @@ export class ApiClient {
       } catch {
         // Ignore JSON parse errors on non-JSON error responses
       }
-      requestSignal?.throwIfAborted();
+      if (authMode === 'protected') session?.signal.throwIfAborted();
 
       const error = new ApiClientError(response.status, code, message, fieldErrors);
       if (
@@ -128,10 +128,13 @@ export class ApiClient {
         this.sessionProvider?.() === session
       ) {
         this.unauthorizedHandler?.(error);
+      } else {
+        requestSignal?.throwIfAborted();
       }
       throw error;
     }
 
+    requestSignal?.throwIfAborted();
     const data = (await response.json()) as T;
     if (authMode === 'protected' && session) this.sessionProvider?.();
     requestSignal?.throwIfAborted();

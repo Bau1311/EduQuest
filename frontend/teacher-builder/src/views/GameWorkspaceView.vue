@@ -66,8 +66,8 @@ function handleSaveGame(): void {
   void mutate('save', ({ identity }) => gamesApi.update(identity, {
     title: editForm.title.trim(),
     description: editForm.description.trim() || null,
-  }), ({ data: updated }) => {
-    data.value = { ...data.value!, game: updated };
+  }), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, game: updated };
     fillGame(updated);
     saveMessage.value = 'Game saved.';
   }, (error) => {
@@ -83,8 +83,8 @@ function executeLifecycleAction(): void {
   confirmAction.value = null;
   saveError.value = saveMessage.value = null;
   saveFields.value = {};
-  void mutate(action, ({ identity }) => gamesApi[action](identity), ({ data: updated }) => {
-    data.value = { ...data.value!, game: updated };
+  void mutate(action, ({ identity }) => gamesApi[action](identity), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, game: updated };
     fillGame(updated);
     newRoomName.value = newRoomDescription.value = '';
     saveMessage.value = action === 'publish' ? 'Game published.' : 'Game archived.';
@@ -105,9 +105,9 @@ function handleCreateRoom(): void {
   void mutate('room-create', ({ identity }) => roomsApi.create(identity, {
     name: newRoomName.value.trim(),
     description: newRoomDescription.value.trim() || null,
-  }), ({ data: added }) => {
-    const items = rooms.value.filter((room) => room.id !== added.id);
-    data.value = { ...data.value!, rooms: [...items, added].sort((a, b) => a.sort_order - b.sort_order) };
+  }), ({ data: added }, snapshot) => {
+    const items = snapshot.rooms.filter((room) => room.id !== added.id);
+    data.value = { ...snapshot, rooms: [...items, added].sort((a, b) => a.sort_order - b.sort_order) };
     newRoomName.value = newRoomDescription.value = '';
   }, (error) => {
     roomError.value = requestMessage(error, 'Unable to create room.');
@@ -123,8 +123,8 @@ function handleMoveRoom(roomId: number, direction: -1 | 1): void {
     snapshot.rooms, roomId, direction, signal,
     () => roomsApi.list(identity, signal),
     (ids) => roomsApi.reorder(identity, ids),
-  ), ({ items, changed }) => {
-    data.value = { ...data.value!, rooms: items };
+  ), ({ items, changed }, snapshot) => {
+    data.value = { ...snapshot, rooms: items };
     if (changed) roomError.value = 'The room order changed. Review the list and try the move again.';
   }, (error) => {
     roomError.value = requestMessage(error, 'Failed to reorder rooms.');
@@ -135,8 +135,8 @@ function handleDeleteRoom(roomId: number): void {
   if (!isDraft.value || !canMutate.value || !rooms.value.some((room) => room.id === roomId)) return;
   roomError.value = null;
   roomFields.value = {};
-  void mutate('room-delete', ({ identity }) => roomsApi.remove(identity, roomId), () => {
-    data.value = { ...data.value!, rooms: rooms.value.filter((room) => room.id !== roomId) };
+  void mutate('room-delete', ({ identity }) => roomsApi.remove(identity, roomId), (_, snapshot) => {
+    data.value = { ...snapshot, rooms: snapshot.rooms.filter((room) => room.id !== roomId) };
   }, (error) => {
     roomError.value = requestMessage(error, 'Failed to delete room.');
   });
@@ -153,7 +153,7 @@ function handleDeleteRoom(roomId: number): void {
       ]"
     />
 
-    <p v-if="loading">Loading game workspace...</p>
+    <p v-if="loading" role="status">Loading game workspace...</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
       <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>

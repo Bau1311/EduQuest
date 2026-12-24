@@ -81,8 +81,8 @@ function handleSaveCourse(): void {
     code: editForm.code.trim(),
     title: editForm.title.trim(),
     description: editForm.description.trim() || null,
-  }), ({ data: updated }) => {
-    data.value = { ...data.value!, course: updated };
+  }), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, course: updated };
     fillCourse(updated);
     saveMessage.value = 'Course updated.';
   }, (error) => {
@@ -95,8 +95,8 @@ function handleArchiveCourse(): void {
   if (!canMutate.value || !showArchiveConfirm.value || course.value?.status !== 'active') return;
   showArchiveConfirm.value = false;
   saveError.value = saveMessage.value = null;
-  void mutate('archive', ({ identity }) => coursesApi.archive(identity), ({ data: updated }) => {
-    data.value = { ...data.value!, course: updated };
+  void mutate('archive', ({ identity }) => coursesApi.archive(identity), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, course: updated };
     saveMessage.value = 'Course archived.';
   }, (error) => {
     saveError.value = requestMessage(error, 'Failed to archive course.');
@@ -113,9 +113,9 @@ function handleEnrollStudent(): void {
     return;
   }
 
-  void mutate('enroll', ({ identity }) => coursesApi.enrollStudent(identity, studentId), ({ data: added }) => {
-    const items = enrollments.value.filter((item) => item.id !== added.id);
-    data.value = { ...data.value!, enrollments: [added, ...items] };
+  void mutate('enroll', ({ identity }) => coursesApi.enrollStudent(identity, studentId), ({ data: added }, snapshot) => {
+    const items = snapshot.enrollments.filter((item) => item.id !== added.id);
+    data.value = { ...snapshot, enrollments: [added, ...items] };
     newStudentId.value = '';
   }, (error) => {
     enrollError.value = requestMessage(error, 'Unable to enroll student.');
@@ -134,10 +134,10 @@ function handleEnrollmentStatusChange(enrollment: Enrollment, event: Event): voi
 
   void mutate('enrollment-status', ({ identity }) =>
     coursesApi.updateEnrollmentStatus(identity, enrollment.id, status),
-  ({ data: updated }) => {
+  ({ data: updated }, snapshot) => {
     data.value = {
-      ...data.value!,
-      enrollments: enrollments.value.map((item) => item.id === updated.id ? updated : item),
+      ...snapshot,
+      enrollments: snapshot.enrollments.map((item) => item.id === updated.id ? updated : item),
     };
   }, (error) => {
     enrollError.value = validationErrors(error).status?.[0] ??
@@ -157,8 +157,9 @@ function handleCreateGame(): void {
   void mutate('game', ({ identity }) => gamesApi.create(identity, {
     title: newGame.title.trim(),
     description: newGame.description.trim() || null,
-  }), ({ data: added }) => {
-    data.value = { ...data.value!, games: [added, ...games.value.filter((game) => game.id !== added.id)] };
+  }), ({ data: added }, snapshot) => {
+    const items = snapshot.games.filter((game) => game.id !== added.id);
+    data.value = { ...snapshot, games: [added, ...items] };
     Object.assign(newGame, { title: '', description: '' });
     showGameForm.value = false;
   }, (error) => {
@@ -177,7 +178,7 @@ function handleCreateGame(): void {
       ]"
     />
 
-    <p v-if="loading">Loading course...</p>
+    <p v-if="loading" role="status">Loading course...</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
       <button v-if="courseId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>

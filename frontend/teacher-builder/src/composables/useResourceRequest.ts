@@ -78,7 +78,7 @@ export function useResourceRequest<Identity, Data>(
   async function mutate<Result>(
     action: string,
     execute: (context: MutationContext<Identity, Data>) => Promise<Result>,
-    success: (result: Result) => void,
+    success: (result: Result, snapshot: Data) => void,
     failure: (error: unknown) => void,
     reconcileValidation = false,
   ): Promise<void> {
@@ -89,17 +89,15 @@ export function useResourceRequest<Identity, Data>(
 
     try {
       const result = await execute({ ...current, data: snapshot });
-      if (scope === current) success(result);
+      if (scope === current) success(result, snapshot);
     } catch (error) {
       if (scope !== current) return;
       failure(error);
       // A failed response or a network error can leave the authoritative state uncertain.
-      if (
-        !(error instanceof ApiClientError) ||
-        (error.status !== 401 && (error.status !== 422 || reconcileValidation))
-      ) {
-        await read(current);
-      }
+      const rejectedInput = error instanceof ApiClientError && error.status === 422 &&
+        (error.code === 'VALIDATION_ERROR' || Object.keys(error.fieldErrors).length > 0);
+      const missingSession = error instanceof ApiClientError && error.status === 401;
+      if (!missingSession && (!rejectedInput || reconcileValidation)) await read(current);
     } finally {
       if (scope === current) pending.value = null;
     }
