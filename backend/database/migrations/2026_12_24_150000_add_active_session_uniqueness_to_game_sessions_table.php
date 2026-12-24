@@ -12,8 +12,8 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Non-destructively expire older duplicate active sessions (if any exist)
-        // before enforcing one active session per (user_id, game_id) at the DB level.
+        // Preflight invariant check: abort without mutating existing data if any
+        // (user_id, game_id) pair already has multiple active sessions.
         $duplicateGroups = DB::table('game_sessions')
             ->select('user_id', 'game_id')
             ->where('status', GameSessionStatus::ACTIVE->value)
@@ -21,22 +21,30 @@ return new class extends Migration
             ->havingRaw('COUNT(*) > 1')
             ->get();
 
-        foreach ($duplicateGroups as $group) {
-            $latestId = DB::table('game_sessions')
-                ->where('user_id', $group->user_id)
-                ->where('game_id', $group->game_id)
-                ->where('status', GameSessionStatus::ACTIVE->value)
-                ->max('id');
+        if ($duplicateGroups->isNotEmpty()) {
+            $details = [];
+            foreach ($duplicateGroups as $group) {
+                $ids = DB::table('game_sessions')
+                    ->where('user_id', $group->user_id)
+                    ->where('game_id', $group->game_id)
+                    ->where('status', GameSessionStatus::ACTIVE->value)
+                    ->orderBy('id')
+                    ->pluck('id')
+                    ->all();
 
-            DB::table('game_sessions')
-                ->where('user_id', $group->user_id)
-                ->where('game_id', $group->game_id)
-                ->where('status', GameSessionStatus::ACTIVE->value)
-                ->where('id', '<', $latestId)
-                ->update([
-                    'status' => GameSessionStatus::EXPIRED->value,
-                    'updated_at' => now(),
-                ]);
+                $details[] = sprintf(
+                    '(user_id=%s, game_id=%s, session_ids=[%s])',
+                    $group->user_id,
+                    $group->game_id,
+                    implode(',', $ids),
+                );
+            }
+
+            throw new RuntimeException(
+                'Cannot enforce active session uniqueness: duplicate active game_sessions found for '
+                .implode('; ', $details)
+                .'. Resolve duplicate active sessions before running this migration.',
+            );
         }
 
         Schema::table('game_sessions', function (Blueprint $table): void {
