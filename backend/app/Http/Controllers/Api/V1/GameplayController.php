@@ -39,9 +39,18 @@ class GameplayController extends Controller
         }
 
         /** @var GameObject $object */
-        $object = GameObject::query()->findOrFail($request->validated('game_object_id'));
-        if ($object->room?->game_id !== $session->game_id) {
+        $object = GameObject::query()->with('room')->findOrFail($request->validated('game_object_id'));
+        if ($object->room === null || $object->room->game_id !== $session->game_id) {
             abort(404);
+        }
+
+        if ($session->current_room_id === null || $object->room_id !== $session->current_room_id) {
+            return response()->json([
+                'error' => [
+                    'code' => 'OBJECT_NOT_IN_CURRENT_ROOM',
+                    'message' => 'You can only interact with objects in your current room.',
+                ],
+            ], 403);
         }
 
         $unlockCheck = $this->ruleEngine->evaluateObjectUnlock($session, $object);
@@ -129,13 +138,36 @@ class GameplayController extends Controller
         $targetObject = null;
         $targetObjectId = $request->validated('target_object_id');
         if ($targetObjectId !== null) {
-            $targetObject = GameObject::query()->findOrFail($targetObjectId);
-            if ($targetObject->room?->game_id !== $session->game_id) {
+            $targetObject = GameObject::query()->with('room')->findOrFail($targetObjectId);
+            if ($targetObject->room === null || $targetObject->room->game_id !== $session->game_id) {
                 abort(404);
+            }
+
+            if ($session->current_room_id === null || $targetObject->room_id !== $session->current_room_id) {
+                return response()->json([
+                    'error' => [
+                        'code' => 'OBJECT_NOT_IN_CURRENT_ROOM',
+                        'message' => 'You can only use items on objects in your current room.',
+                    ],
+                ], 403);
             }
         }
 
         $result = $this->inventoryEngine->useItem($session, $item, $targetObject);
+        if (! $result['ok']) {
+            $status = $result['status'] ?? 409;
+            if ($status === 404) {
+                abort(404);
+            }
+
+            return response()->json([
+                'error' => [
+                    'code' => $result['code'] ?? 'ITEM_USE_FAILED',
+                    'message' => $result['message'] ?? 'Unable to use inventory item.',
+                ],
+            ], $status);
+        }
+
         $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
 
         return response()->json([
