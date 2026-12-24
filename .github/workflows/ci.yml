@@ -64,6 +64,20 @@ jobs:
           php artisan migrate --force
           ./vendor/bin/phpunit -c phpunit.mysql.xml
 
+      - name: Run MySQL backup and isolated restore drill
+        working-directory: backend
+        env:
+          MYSQL_PWD: ci_root_password
+        run: |
+          DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=eduquest_test DB_USERNAME=root DB_PASSWORD=ci_root_password php artisan migrate:fresh --seed --seeder=DemoEscapeRoomSeeder --force
+          mysqldump --single-transaction --routines --triggers --hex-blob -h 127.0.0.1 -P 3306 -u root eduquest_test > /tmp/eduquest_backup.sql
+          ls -lh /tmp/eduquest_backup.sql
+          mysql -h 127.0.0.1 -P 3306 -u root -e "CREATE DATABASE eduquest_restore_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          mysql -h 127.0.0.1 -P 3306 -u root eduquest_restore_test < /tmp/eduquest_backup.sql
+          mysql -h 127.0.0.1 -P 3306 -u root -e "SELECT COUNT(*) AS table_count FROM information_schema.TABLES WHERE TABLE_SCHEMA='eduquest_restore_test'; SELECT COUNT(*) AS fk_count FROM information_schema.TABLE_CONSTRAINTS WHERE TABLE_SCHEMA='eduquest_restore_test' AND CONSTRAINT_TYPE='FOREIGN KEY';"
+          DB_CONNECTION=mysql DB_HOST=127.0.0.1 DB_PORT=3306 DB_DATABASE=eduquest_restore_test DB_USERNAME=root DB_PASSWORD=ci_root_password php artisan test tests/Feature/HealthEndpointTest.php
+          rm -f /tmp/eduquest_backup.sql
+
       - name: Run full PHPUnit test suite on SQLite
         working-directory: backend
         run: php artisan test
