@@ -1,29 +1,58 @@
 <script setup lang="ts">
-interface AppInfo {
-  title: string;
-  phase: string;
-}
+import { computed } from 'vue';
+import { useRouter } from 'vue-router';
+import { useAuthStore } from '../stores/authStore';
 
-const info: AppInfo = {
-  title: 'EduQuest Teacher Builder',
-  phase: 'Phase 1 — Application Shell',
-};
+const router = useRouter();
+const authStore = useAuthStore();
+
+const user = computed(() => authStore.state.user);
+const canAccessTeacherTools = computed(() => authStore.hasRole(['teacher', 'admin']));
+const canAccessAdminTools = computed(() => authStore.hasRole(['admin']));
+
+async function handleLogout(): Promise<void> {
+  await authStore.logout();
+  await router.push({ name: 'login' });
+}
 </script>
 
 <template>
   <section class="shell-card">
-    <h1>{{ info.title }}</h1>
-    <p>{{ info.phase }}</p>
+    <header class="header">
+      <div>
+        <h1>EduQuest Teacher Builder</h1>
+        <p v-if="user">Signed in as {{ user.name }} ({{ user.role }})</p>
+      </div>
+      <button type="button" @click="handleLogout">Sign Out</button>
+    </header>
+
+    <nav aria-label="Role Navigation" class="nav-links">
+      <span v-if="canAccessTeacherTools" data-testid="nav-teacher">Authoring Workspace</span>
+      <span v-if="canAccessAdminTools" data-testid="nav-admin">User Administration</span>
+      <span v-if="!canAccessTeacherTools" data-testid="nav-restricted">
+        Student accounts do not have Teacher Builder authoring access.
+      </span>
+    </nav>
   </section>
 </template>
 
 <style scoped>
 .shell-card {
-  max-width: 640px;
+  max-width: 720px;
   margin: 3rem auto;
   padding: 2rem;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   font-family: system-ui, sans-serif;
+}
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.nav-links {
+  display: flex;
+  gap: 1rem;
+  margin-top: 1.5rem;
 }
 </style>

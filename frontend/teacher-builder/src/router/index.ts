@@ -1,13 +1,57 @@
-import { createRouter, createWebHistory } from 'vue-router';
+import { createMemoryHistory, createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
+import { useAuthStore } from '../stores/authStore';
+import type { UserRole } from '../types/api';
 import HomeView from '../views/HomeView.vue';
+import LoginView from '../views/LoginView.vue';
 
-export const router = createRouter({
-  history: createWebHistory(),
-  routes: [
-    {
-      path: '/',
-      name: 'home',
-      component: HomeView,
-    },
-  ],
-});
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'login',
+    component: LoginView,
+    meta: { requiresAuth: false },
+  },
+  {
+    path: '/',
+    name: 'home',
+    component: HomeView,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/admin',
+    name: 'admin',
+    component: HomeView,
+    meta: { requiresAuth: true, roles: ['admin'] satisfies UserRole[] },
+  },
+];
+
+export function createAppRouter(useMemory = false) {
+  const appRouter = createRouter({
+    history: useMemory ? createMemoryHistory() : createWebHistory(),
+    routes,
+  });
+
+  appRouter.beforeEach((to) => {
+    const authStore = useAuthStore();
+    const requiresAuth = to.meta.requiresAuth !== false;
+
+    if (requiresAuth && !authStore.isAuthenticated.value) {
+      return { name: 'login' };
+    }
+
+    if (to.name === 'login' && authStore.isAuthenticated.value) {
+      return { name: 'home' };
+    }
+
+    const allowedRoles = to.meta.roles as UserRole[] | undefined;
+    if (allowedRoles && !authStore.hasRole(allowedRoles)) {
+      return { name: 'home' };
+    }
+
+    return true;
+  });
+
+  return appRouter;
+}
+
+export const router = createAppRouter(false);
