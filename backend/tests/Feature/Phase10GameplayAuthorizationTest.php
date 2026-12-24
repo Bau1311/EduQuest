@@ -353,4 +353,53 @@ class Phase10GameplayAuthorizationTest extends TestCase
         $this->assertDatabaseCount('session_inventory_items', 1);
         $this->assertDatabaseCount('challenge_completions', 1);
     }
+
+    public function test_stale_session_cannot_interact_or_submit_after_room_switch_or_status_transition(): void
+    {
+        $s = $this->seedScenario();
+
+        $sessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
+            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
+            ->assertStatus(201)
+            ->json('data.id');
+
+        /** @var GameSession $staleSession */
+        $staleSession = GameSession::query()->findOrFail($sessionId);
+
+        // Simulate concurrent enterRoom() moving session to Room 2 in DB
+        GameSession::query()->whereKey($sessionId)->update([
+            'current_room_id' => $s['room2']->id,
+        ]);
+
+        // Re-check inside lock must reject Room 1 challenge even with stale in-memory session
+        $engine = app(\App\Engines\ChallengeEngine::class);
+        $submitResult = $engine->submit($staleSession, $s['room1Challenge'], 'alpha', null, enforceRoomContext: true);
+
+        $this->assertFalse($submitResult['ok'] ?? true);
+        $this->assertSame(403, $submitResult['status']);
+        $this->assertSame('CHALLENGE_NOT_IN_CURRENT_ROOM', $submitResult['code']);
+        $this->assertDatabaseCount('challenge_attempts', 0);
+        $this->assertDatabaseCount('challenge_completions', 0);
+
+        // Interact in Room 1 via API after room moved to Room 2 must be rejected
+        $this->withHeader('Authorization', 'Bearer '.$s['token'])
+            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
+                'game_object_id' => $s['room1Object']->id,
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'OBJECT_NOT_IN_CURRENT_ROOM');
+
+        $this->assertDatabaseCount('session_inventory_items', 0);
+
+        // Simulate concurrent abandon() transitioning session out of ACTIVE
+        GameSession::query()->whereKey($sessionId)->update([
+            'status' => GameSessionStatus::ABANDONED->value,
+        ]);
+
+        $abandonedSubmit = $engine->submit($staleSession, $s['room2Challenge'], 'beta', null, enforceRoomContext: true);
+        $this->assertFalse($abandonedSubmit['ok'] ?? true);
+        $this->assertSame(409, $abandonedSubmit['status']);
+        $this->assertSame('SESSION_NOT_ACTIVE', $abandonedSubmit['code']);
+        $this->assertDatabaseCount('challenge_attempts', 0);
+    }
 }

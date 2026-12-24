@@ -327,20 +327,22 @@ class Phase10InventoryAndIntegrityTest extends TestCase
         $session->expires_at = now()->addMinutes(60);
         $session->save();
 
-        // Completed + Active sessions for the same (user_id, game_id) must still be allowed
-        DB::table('game_sessions')->insert([
-            'user_id' => $s['student']->id,
-            'game_id' => $s['game']->id,
-            'current_room_id' => $s['room1']->id,
-            'status' => GameSessionStatus::COMPLETED->value,
-            'total_score' => 100,
-            'total_xp' => 50,
-            'started_at' => now()->subHour(),
-            'expires_at' => now()->addHour(),
-            'completed_at' => now()->subMinutes(10),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        // Completed, abandoned, and expired sessions for the same (user_id, game_id) must still be allowed
+        foreach ([GameSessionStatus::COMPLETED, GameSessionStatus::ABANDONED, GameSessionStatus::EXPIRED] as $nonActiveStatus) {
+            DB::table('game_sessions')->insert([
+                'user_id' => $s['student']->id,
+                'game_id' => $s['game']->id,
+                'current_room_id' => $s['room1']->id,
+                'status' => $nonActiveStatus->value,
+                'total_score' => 100,
+                'total_xp' => 50,
+                'started_at' => now()->subHour(),
+                'expires_at' => now()->addHour(),
+                'completed_at' => $nonActiveStatus === GameSessionStatus::COMPLETED ? now()->subMinutes(10) : null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
 
         // Attempting to insert a second ACTIVE session for same (user_id, game_id) must fail at DB level
         $this->expectException(QueryException::class);
