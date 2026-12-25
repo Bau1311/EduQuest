@@ -7,6 +7,7 @@ import { vi } from '../i18n';
 import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
 import { ROOM_PALETTE_ITEMS } from '../utils/objectPalette';
 import { OBJECT_COORDINATE_MAX, OBJECT_COORDINATE_MIN, type ObjectDraft } from '../utils/objectPresentation';
+import { DEFAULT_ROOM_HEIGHT, DEFAULT_ROOM_WIDTH, snapAndClampCoord, type RoomBounds } from '../utils/roomCanvasCoords';
 import { toObjectSnapshot, useCanvasHistory } from './useCanvasHistory';
 import { requestMessage, useResourceRequest, validationErrors } from './useResourceRequest';
 import { useUnsavedGuard } from './useUnsavedGuard';
@@ -42,6 +43,7 @@ export function useRoomObjects(
   roomId: ComputedRef<number | null>,
   writable: ComputedRef<boolean>,
   refreshRoom: () => void,
+  roomBounds?: ComputedRef<RoomBounds>,
 ) {
   const draft = ref<ObjectDraft>(objectDraft());
   const original = shallowRef<ObjectDraft>(objectDraft());
@@ -191,9 +193,13 @@ export function useRoomObjects(
     const target = deleteTarget.value;
     if (!canEdit.value || !target) return;
     listFeedback.value = null;
-    void mutate('delete', ({ identity }) => objectsApi.remove(identity, target.id), (_, snapshot) => {
-      data.value = snapshot.filter((item) => item.id !== target.id);
-      if (editingId.value === target.id) fill(null);
+    const deletedId = target.id;
+    const snapshot = toObjectSnapshot(target);
+    void mutate('delete', ({ identity }) => objectsApi.remove(identity, deletedId), (_, items) => {
+      clearPendingPosition(deletedId);
+      history.record({ kind: 'delete', objectId: deletedId, snapshot });
+      data.value = items.filter((item) => item.id !== deletedId);
+      if (editingId.value === deletedId) fill(null);
       deleteId.value = null;
     }, (reason) => {
       deleteId.value = null;
@@ -291,11 +297,15 @@ export function useRoomObjects(
     const source = objects.value.find((item) => item.id === id);
     if (!canEdit.value || !source) return;
     const pos = pendingPositions.value[id] ?? { x: source.x, y: source.y };
+    const bounds = roomBounds?.value ?? { width: DEFAULT_ROOM_WIDTH, height: DEFAULT_ROOM_HEIGHT };
+    const targetX = pos.x + 24 <= bounds.width ? pos.x + 24 : Math.max(0, pos.x - 24);
+    const targetY = pos.y + 24 <= bounds.height ? pos.y + 24 : Math.max(0, pos.y - 24);
+    const clamped = snapAndClampCoord(targetX, targetY, bounds, false);
     const payload: GameObjectPayload = {
       type: source.type,
       name: `${source.name} (Bản sao)`,
-      x: pos.x + 24,
-      y: pos.y + 24,
+      x: clamped.x,
+      y: clamped.y,
       config: source.config ?? null,
     };
     canvasSaveStatus.value = 'saving';

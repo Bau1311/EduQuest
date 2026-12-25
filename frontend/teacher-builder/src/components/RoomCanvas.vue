@@ -226,8 +226,13 @@ function handleDrop(event: DragEvent): void {
   const type = event.dataTransfer?.getData('application/x-eduquest-object-type') as GameObjectType | undefined;
   if (!type || !(type in OBJECT_TYPE_LABELS)) return;
 
-  const rect = viewport.value?.getBoundingClientRect() ?? { left: 0, top: 0 };
-  const raw = screenToRoomCoords(event.clientX, event.clientY, rect, {
+  const el = viewport.value;
+  const rect = el?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const origin = {
+    left: rect.left + (el?.clientLeft ?? 0),
+    top: rect.top + (el?.clientTop ?? 0),
+  };
+  const raw = screenToRoomCoords(event.clientX, event.clientY, origin, {
     zoom: zoom.value,
     panX: panX.value,
     panY: panY.value,
@@ -313,14 +318,14 @@ const gridBackgroundStyle = computed(() => {
         </select>
       </div>
 
-      <div v-if="canEdit" class="tool-group" role="group" aria-label="Lịch sử thao tác">
-        <button type="button" class="tool-btn" :disabled="!canUndo" @click="emit('undo')">Hoàn tác</button>
-        <button type="button" class="tool-btn" :disabled="!canRedo" @click="emit('redo')">Làm lại</button>
+      <div v-if="canEdit || canUndo || canRedo || hasPendingSave || saveStatus === 'error'" class="tool-group" role="group" aria-label="Lịch sử thao tác">
+        <button type="button" class="tool-btn" :disabled="!canEdit || !canUndo" @click="emit('undo')">Hoàn tác</button>
+        <button type="button" class="tool-btn" :disabled="!canEdit || !canRedo" @click="emit('redo')">Làm lại</button>
         <button
           v-if="hasPendingSave || saveStatus === 'error'"
           type="button"
           class="btn-primary tool-save"
-          :disabled="saveStatus === 'saving'"
+          :disabled="!canEdit || saveStatus === 'saving'"
           @click="emit('save')"
         >
           {{ saveStatus === 'saving' ? 'Đang lưu…' : 'Lưu' }}

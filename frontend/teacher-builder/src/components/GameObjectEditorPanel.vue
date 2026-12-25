@@ -5,6 +5,7 @@ import { routeId } from '../composables/useResourceRequest';
 import { useRoomObjects } from '../composables/useRoomObjects';
 import type { ChallengeAuthor, GameObject, GameObjectType, OpaqueJson } from '../types/api';
 import { ROOM_PALETTE_ITEMS } from '../utils/objectPalette';
+import { getRoomDimensions } from '../utils/roomCanvasCoords';
 import AppIcon from './AppIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import ObjectInspector from './ObjectInspector.vue';
@@ -44,7 +45,12 @@ const {
   previewMove, commitMove, retryPendingSaves, createObjectAt, duplicateObject,
   undo, redo, canUndo, canRedo, canvasSaveStatus, canvasSaveError, hasPendingPositions,
   deleteTarget, requestDelete, deleteObject, cancelDelete,
-} = useRoomObjects(roomId, computed(() => props.isDraft && !props.disabled), () => emit('refreshRoom'));
+} = useRoomObjects(
+  roomId,
+  computed(() => props.isDraft && !props.disabled),
+  () => emit('refreshRoom'),
+  computed(() => getRoomDimensions(props.layout)),
+);
 
 const linkedChallenges = computed(() => {
   const id = selected.value?.id;

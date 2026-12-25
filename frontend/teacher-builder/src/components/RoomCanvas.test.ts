@@ -93,4 +93,46 @@ describe('Phase 2: RoomCanvas', () => {
     expect(after.x).toBeGreaterThan(96);
     expect(after.y).toBeGreaterThan(96);
   });
+
+  it('accounts for viewport border (clientLeft/clientTop) when dropping from palette', () => {
+    const wrapper = mount(RoomCanvas, {
+      props: {
+        objects: [],
+        layout: { width: 960, height: 540 },
+        selectedId: null,
+        canEdit: true,
+      },
+    });
+
+    const viewport = wrapper.get('[data-testid="room-canvas-viewport"]');
+    const el = viewport.element as HTMLElement;
+    Object.defineProperty(el, 'getBoundingClientRect', {
+      value: () => ({ left: 100, top: 200, width: 960, height: 540, right: 1060, bottom: 740 }),
+    });
+    Object.defineProperty(el, 'clientLeft', { value: 1 });
+    Object.defineProperty(el, 'clientTop', { value: 1 });
+
+    // Default fitRoom with width=0 fallback uses panX=16, panY=16 or fit transform; read actual stage transform
+    const stageStyle = wrapper.get('[data-testid="room-canvas-stage"]').attributes('style') ?? '';
+    const panMatch = stageStyle.match(/translate\(([-\d.]+)px,\s*([-\d.]+)px\)\s*scale\(([-\d.]+)\)/);
+    const panX = Number(panMatch?.[1] ?? 0);
+    const panY = Number(panMatch?.[2] ?? 0);
+    const zoom = Number(panMatch?.[3] ?? 1);
+
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true }) as Event & {
+      clientX: number;
+      clientY: number;
+      dataTransfer: { getData: (type: string) => string };
+    };
+    dropEvent.clientX = 100 + 1 + panX + 96 * zoom;
+    dropEvent.clientY = 200 + 1 + panY + 96 * zoom;
+    dropEvent.dataTransfer = {
+      getData: (type: string) => (type === 'application/x-eduquest-object-type' ? 'note' : ''),
+    };
+    el.dispatchEvent(dropEvent);
+
+    const emitted = wrapper.emitted('dropCreate');
+    expect(emitted).toHaveLength(1);
+    expect(emitted![0]).toEqual(['note', { x: 96, y: 96 }]);
+  });
 });
