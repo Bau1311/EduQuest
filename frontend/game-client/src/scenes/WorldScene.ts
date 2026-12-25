@@ -1,18 +1,26 @@
 import Phaser from 'phaser';
 import { InteractiveObject } from '../entities/InteractiveObject';
 import { PlayerController } from '../entities/PlayerController';
+import { gameDataService } from '../services/gameDataService';
 import { runtimeState } from '../services/runtimeState';
-import { getRoomBounds } from '../systems/CollisionRules';
 import { InputManager } from '../systems/InputManager';
-import { findNearestInteractable, triggerObjectInteraction } from '../systems/InteractionSystem';
+import {
+  cancelPendingInteraction,
+  findNearestInteractable,
+  triggerObjectInteraction,
+} from '../systems/InteractionSystem';
+import { defaultRoomLayoutAdapter } from '../world/roomLayoutAdapter';
+import { renderRoomSurface, type RoomRenderHandle } from '../world/RoomRenderer';
 import { SCENE_KEYS } from './BootScene';
 
 export class WorldScene extends Phaser.Scene {
   private inputManager: InputManager | null = null;
   private player: PlayerController | null = null;
+  private roomRenderHandle: RoomRenderHandle | null = null;
   private renderedObjects: InteractiveObject[] = [];
   private currentRenderedRoomId: number | null = null;
   private unsubscribeState: (() => void) | null = null;
+  private stopWatchingGame: (() => void) | null = null;
 
   constructor() {
     super({ key: SCENE_KEYS.WORLD });
@@ -21,25 +29,50 @@ export class WorldScene extends Phaser.Scene {
   create(): void {
     this.inputManager = new InputManager(this);
 
+    const cleanup = () => {
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      this.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
+      this.cleanup();
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
+
     if (!this.scene.isActive(SCENE_KEYS.HUD)) {
       this.scene.launch(SCENE_KEYS.HUD);
     }
 
-    this.renderActiveRoom();
+    try {
+      this.renderActiveRoom();
+    } catch (err) {
+      console.error('Failed to render initial room in WorldScene:', err);
+      runtimeState.setError('Unable to render game room. Returning to game list.');
+      this.game.events.emit('exit-to-launcher');
+      return;
+    }
 
     this.unsubscribeState = runtimeState.subscribe((state) => {
       const activeRoom = runtimeState.getCurrentRoomBundle();
       if (activeRoom && activeRoom.room.id !== this.currentRenderedRoomId) {
-        this.renderActiveRoom();
+        try {
+      this.renderActiveRoom();
+    } catch (err) {
+      console.error('Failed to render initial room in WorldScene:', err);
+      runtimeState.setError('Unable to render game room. Returning to game list.');
+      this.game.events.emit('exit-to-launcher');
+      return;
+    }
       }
       if (state.isPaused) {
         this.player?.stop();
       }
     });
 
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.cleanup();
-    });
+    const game = runtimeState.getState().bundle?.game;
+    if (game) {
+      this.stopWatchingGame = gameDataService.watchAvailability(game, () => {
+        this.game.events.emit('exit-to-launcher', 'game-unavailable');
+      });
+    }
   }
 
   update(): void {
@@ -73,6 +106,7 @@ export class WorldScene extends Phaser.Scene {
     runtimeState.setNearbyObject(nearest);
 
     if (nearest && this.inputManager.isInteractJustPressed()) {
+      this.player.triggerInteract();
       void triggerObjectInteraction(nearest, roomBundle.challenges);
     }
   }
@@ -86,36 +120,19 @@ export class WorldScene extends Phaser.Scene {
     }
 
     this.currentRenderedRoomId = roomBundle.room.id;
-    const bounds = getRoomBounds(roomBundle.room.layout);
+    const renderModel = defaultRoomLayoutAdapter.normalize(roomBundle.room);
+    this.roomRenderHandle = renderRoomSurface(this, renderModel);
+    const bounds = this.roomRenderHandle.bounds;
 
     this.physics.world.setBounds(0, 0, bounds.width, bounds.height);
     this.cameras.main.setBounds(0, 0, bounds.width, bounds.height);
 
-    const floor = this.add.grid(
-      bounds.width / 2,
-      bounds.height / 2,
-      bounds.width,
-      bounds.height,
-      48,
-      48,
-      0x1e293b,
-      1,
-      0x334155,
-      0.35,
-    );
-    floor.setDepth(0);
-
-    const spawnX =
-      typeof roomBundle.room.layout?.spawn_x === 'number'
-        ? roomBundle.room.layout.spawn_x
-        : Math.min(120, bounds.width / 2);
-    const spawnY =
-      typeof roomBundle.room.layout?.spawn_y === 'number'
-        ? roomBundle.room.layout.spawn_y
-        : Math.min(120, bounds.height / 2);
-
-    this.player = new PlayerController(this, spawnX, spawnY);
+    this.player = new PlayerController(this, renderModel.spawn.x, renderModel.spawn.y);
     this.cameras.main.startFollow(this.player.sprite, true, 0.15, 0.15);
+
+    for (const collisionLayer of this.roomRenderHandle.collisionLayers) {
+      this.physics.add.collider(this.player.sprite, collisionLayer);
+    }
 
     const solidGroup = this.physics.add.staticGroup();
     const sortedObjects = [...roomBundle.objects].sort((a, b) => a.sort_order - b.sort_order);
@@ -132,6 +149,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private clearRoomEntities(): void {
+    cancelPendingInteraction();
+    this.roomRenderHandle?.destroy();
+    this.roomRenderHandle = null;
     for (const obj of this.renderedObjects) {
       obj.destroy();
     }
@@ -141,6 +161,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private cleanup(): void {
+    this.stopWatchingGame?.();
+    this.stopWatchingGame = null;
     this.unsubscribeState?.();
     this.unsubscribeState = null;
     this.inputManager?.destroy();

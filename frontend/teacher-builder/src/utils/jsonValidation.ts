@@ -1,12 +1,12 @@
+import { tf, vi } from '../i18n';
+
 const MAX_JSON_BYTES = 16384;
 const MAX_JSON_DEPTH = 4;
 const UNSAFE_PATTERN = /<\s*script|javascript:|on(?:error|load|click|mouseover)\s*=/i;
 
-export interface JsonValidationResult {
-  valid: boolean;
-  parsed: Record<string, unknown> | null;
-  error: string | null;
-}
+export type JsonValidationResult<Value extends OpaqueJson = Record<string, unknown>> =
+  | { valid: true; parsed: Value | null; error: null }
+  | { valid: false; parsed: null; error: string };
 
 function measureDepth(value: unknown, current = 1): number {
   if (typeof value !== 'object' || value === null) {
@@ -42,26 +42,28 @@ function containsUnsafeContent(value: unknown): boolean {
   return false;
 }
 
-export function validateJsonConfigText(
+function validateDocument<Value extends OpaqueJson>(
   raw: string,
-  allowEmpty = true,
-): JsonValidationResult {
+  allowEmpty: boolean,
+  accepts: (value: unknown) => value is Value,
+  shapeError: string,
+): JsonValidationResult<Value> {
   const trimmed = raw.trim();
   if (!trimmed) {
     return allowEmpty
       ? { valid: true, parsed: null, error: null }
-      : { valid: false, parsed: null, error: 'Configuration JSON is required.' };
+      : { valid: false, parsed: null, error: 'Vui lòng nhập cấu hình JSON.' };
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { valid: false, parsed: null, error: 'Invalid JSON syntax.' };
+    return { valid: false, parsed: null, error: vi.json.invalidSyntax };
   }
 
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { valid: false, parsed: null, error: 'Configuration must be a JSON object.' };
+  if (!accepts(parsed)) {
+    return { valid: false, parsed: null, error: shapeError };
   }
 
   const byteLength = new TextEncoder().encode(JSON.stringify(parsed)).length;
@@ -69,7 +71,7 @@ export function validateJsonConfigText(
     return {
       valid: false,
       parsed: null,
-      error: `Configuration exceeds ${MAX_JSON_BYTES} bytes limit.`,
+      error: tf(vi.json.exceedsMaxBytes, { max: MAX_JSON_BYTES }),
     };
   }
 
@@ -77,7 +79,7 @@ export function validateJsonConfigText(
     return {
       valid: false,
       parsed: null,
-      error: `Configuration exceeds maximum nesting depth of ${MAX_JSON_DEPTH}.`,
+      error: tf(vi.json.exceedsMaxDepth, { max: MAX_JSON_DEPTH }),
     };
   }
 
@@ -85,9 +87,33 @@ export function validateJsonConfigText(
     return {
       valid: false,
       parsed: null,
-      error: 'Configuration contains prohibited script or event handler content.',
+      error: vi.json.prohibitedScript,
     };
   }
 
-  return { valid: true, parsed: parsed as Record<string, unknown>, error: null };
+  return { valid: true, parsed, error: null };
+}
+import type { OpaqueJson } from '../types/api';
+
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function validateJsonConfigText(raw: string, allowEmpty = true): JsonValidationResult {
+  return validateDocument(raw, allowEmpty, isJsonObject, vi.json.mustBeObject);
+}
+
+/** Room and object resources accept opaque JSON objects, arrays, and null. */
+export function validateOpaqueJson(raw: string): JsonValidationResult<OpaqueJson> {
+  return validateDocument(
+    raw.trim() === 'null' ? '' : raw,
+    true,
+    (value): value is OpaqueJson => isJsonObject(value) || Array.isArray(value),
+    vi.json.mustBeObjectArrayOrNull,
+  );
+}
+
+export function formatOpaqueJson(value: OpaqueJson | null): string {
+  return JSON.stringify(value ?? null, null, 2);
 }

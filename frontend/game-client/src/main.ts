@@ -14,21 +14,30 @@ let launcher: GameLauncherOverlay | null = null;
 let challengeModal: ChallengeModal | null = null;
 let hudOverlays: HudOverlays | null = null;
 
+function returnToLauncher(): void {
+  phaserRuntime.destroy();
+  void launcher?.show();
+}
+
 if (challengeOverlayEl) {
   challengeModal = new ChallengeModal(challengeOverlayEl);
 }
 
 if (launcherEl) {
   launcher = new GameLauncherOverlay(launcherEl, (gameId) => {
-    phaserRuntime.start('game-root', gameId);
+    phaserRuntime.start('game-root', gameId, (reason) => {
+      if (reason === 'game-unavailable' && hudOverlays) {
+        phaserRuntime.destroy();
+        hudOverlays.showGameUnavailable();
+        return;
+      }
+      returnToLauncher();
+    });
   });
 }
 
 if (hudOverlayEl) {
-  hudOverlays = new HudOverlays(hudOverlayEl, () => {
-    phaserRuntime.destroy();
-    void launcher?.show();
-  });
+  hudOverlays = new HudOverlays(hudOverlayEl, returnToLauncher);
 }
 
 if (authEl) {

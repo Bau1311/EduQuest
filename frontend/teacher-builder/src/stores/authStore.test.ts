@@ -19,6 +19,7 @@ describe('Teacher Builder Auth Store, Router Guards & Role Navigation', () => {
   });
 
   afterEach(() => {
+    useAuthStore().resetForTesting();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -127,7 +128,9 @@ describe('Teacher Builder Auth Store, Router Guards & Role Navigation', () => {
         { status: 200 },
       ),
     );
-    await store.login('teacher@eduquest.test', 'StrongPass123!');
+    await expect(store.login('teacher@eduquest.test', 'StrongPass123!')).rejects.toMatchObject({
+      code: 'SESSION_EXPIRED',
+    });
     expect(store.isAuthenticated.value).toBe(false);
   });
 

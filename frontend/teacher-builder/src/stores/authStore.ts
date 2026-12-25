@@ -1,61 +1,66 @@
-import { computed, reactive } from 'vue';
-import { apiClient, ApiClientError } from '../api/client';
+import { computed, ref, shallowRef } from 'vue';
+import { apiClient, ApiClientError, type RequestSession } from '../api/client';
+import { vi } from '../i18n';
 import type { AuthUser, UserRole } from '../types/api';
 
-interface AuthState {
-  // Token is stored strictly in memory—never persisted to localStorage or sessionStorage.
-  token: string | null;
-  user: AuthUser | null;
-  expiresAt: string | null;
-  sessionMessage: string | null;
+interface Session extends RequestSession {
+  id: number;
+  expiresAt: number;
+  user: AuthUser;
+  controller: AbortController;
 }
 
-const state = reactive<AuthState>({
-  token: null,
-  user: null,
-  expiresAt: null,
-  sessionMessage: null,
-});
+const EXPIRED_MESSAGE = vi.auth.sessionExpired;
+const INVALID_SESSION_MESSAGE = vi.auth.sessionInvalid;
+const MAX_TIMEOUT = 2_147_483_647;
 
-function isExpired(): boolean {
-  if (!state.expiresAt) {
-    return false;
-  }
+// The session and its bearer token are kept only in memory.
+const session = shallowRef<Session | null>(null);
+const notice = ref<string | null>(null);
+let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+let sessionSequence = 0;
+let loginAttempt = 0;
 
-  return Date.now() >= Date.parse(state.expiresAt);
-}
-
-function getToken(): string | null {
-  if (state.token && isExpired()) {
-    handleUnauthorized('Your session has expired. Please sign in again.');
-    return null;
-  }
-
-  return state.token;
-}
+const sessionId = computed(() => session.value?.id ?? null);
+const isAuthenticated = computed(() => session.value !== null);
+const state = {
+  get user() { return session.value?.user ?? null; },
+  get sessionMessage() { return notice.value; },
+};
 
 function clearSession(message: string | null): void {
-  state.token = null;
-  state.user = null;
-  state.expiresAt = null;
-  state.sessionMessage = message;
+  const previous = session.value;
+  clearTimeout(expiryTimer);
+  loginAttempt += 1;
+  notice.value = message;
+  session.value = null;
+  previous?.controller.abort();
 }
 
-function handleUnauthorized(message = 'Your session has expired. Please sign in again.'): void {
-  clearSession(message);
+function currentSession(): Session | null {
+  if (session.value && Date.now() >= session.value.expiresAt) {
+    clearSession(EXPIRED_MESSAGE);
+  }
+  return session.value;
 }
 
-apiClient.configureAuth(getToken, () => handleUnauthorized());
+function scheduleExpiry(current: Session): void {
+  clearTimeout(expiryTimer);
+  const remaining = current.expiresAt - Date.now();
+  expiryTimer = setTimeout(() => {
+    if (session.value !== current) return;
+    if (currentSession() === current) scheduleExpiry(current);
+  }, Math.max(0, Math.min(remaining, MAX_TIMEOUT)));
+}
+
+apiClient.configureAuth(currentSession, (error) => {
+  clearSession(error.code === 'ACCOUNT_INACTIVE' ? error.message : INVALID_SESSION_MESSAGE);
+});
 
 export function useAuthStore() {
-  const isAuthenticated = computed(() => getToken() !== null && state.user !== null);
-
   function hasRole(roles: UserRole[]): boolean {
-    if (!state.user) {
-      return false;
-    }
-
-    return roles.includes(state.user.role);
+    const user = state.user;
+    return user !== null && roles.includes(user.role);
   }
 
   async function login(email: string, password: string): Promise<AuthUser> {
@@ -64,44 +69,57 @@ export function useAuthStore() {
       throw new ApiClientError(422, 'VALIDATION_ERROR', 'Email and password are required.');
     }
 
-    const response = await apiClient.login({
+    const attempt = ++loginAttempt;
+    const { data } = await apiClient.login({
       email: trimmedEmail,
       password,
       device_name: 'teacher-builder',
     });
+    if (attempt !== loginAttempt) throw new DOMException('Sign-in was superseded.', 'AbortError');
+    const expiresAt = Date.parse(data.expires_at);
+    if (!data.token || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      throw new ApiClientError(401, 'SESSION_EXPIRED', EXPIRED_MESSAGE);
+    }
+    if (data.user.status !== 'active') {
+      throw new ApiClientError(403, 'ACCOUNT_INACTIVE', 'Tài khoản này hiện đang bị khóa hoặc chưa kích hoạt.');
+    }
 
-    state.token = response.data.token;
-    state.user = response.data.user;
-    state.expiresAt = response.data.expires_at;
-    state.sessionMessage = null;
-
-    return response.data.user;
+    const previous = session.value;
+    const controller = new AbortController();
+    const next = {
+      id: ++sessionSequence,
+      token: data.token,
+      user: data.user,
+      expiresAt,
+      controller,
+      signal: controller.signal,
+    };
+    notice.value = null;
+    session.value = next;
+    previous?.controller.abort();
+    scheduleExpiry(next);
+    return data.user;
   }
 
   async function logout(): Promise<void> {
-    try {
-      if (state.token) {
-        await apiClient.logout();
-      }
-    } catch {
-      // Clear local session even if token already expired
-    } finally {
-      clearSession(null);
-    }
-  }
-
-  function resetForTesting(): void {
+    if (!currentSession()) return;
+    const revocation = apiClient.logout();
     clearSession(null);
+    try {
+      await revocation;
+    } catch {
+      // Local credentials were discarded. The outcome of server revocation is unknown.
+    }
   }
 
   return {
     state,
+    sessionId,
     isAuthenticated,
-    isExpired,
+    checkExpiry: () => { currentSession(); },
     hasRole,
     login,
     logout,
-    handleUnauthorized,
-    resetForTesting,
+    resetForTesting: () => clearSession(null),
   };
 }

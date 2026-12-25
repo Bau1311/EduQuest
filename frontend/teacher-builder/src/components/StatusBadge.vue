@@ -1,16 +1,11 @@
 <script setup lang="ts">
+import { vi } from '../i18n';
+
 const props = defineProps<{
   status: string;
 }>();
 
-const labelMap: Record<string, string> = {
-  active: 'Active',
-  archived: 'Archived',
-  draft: 'Draft',
-  published: 'Published',
-  inactive: 'Inactive',
-  removed: 'Removed',
-};
+const labelMap: Record<string, string> = vi.status;
 </script>
 
 <template>
@@ -21,27 +16,37 @@ const labelMap: Record<string, string> = {
 
 <style scoped>
 .badge {
-  display: inline-block;
-  padding: 0.2rem 0.55rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  width: fit-content;
+  padding: 0.25rem 0.55rem;
   border-radius: 999px;
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  background: var(--surface-alt);
+  color: var(--muted);
+}
+.badge::before {
+  content: '';
+  width: .35rem;
+  height: .35rem;
+  border-radius: 50%;
+  background: currentColor;
 }
 .badge--active,
 .badge--published {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--success-ink);
 }
 .badge--draft {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--warning-ink);
 }
 .badge--archived,
 .badge--inactive,
 .badge--removed {
-  background: #e2e8f0;
-  color: #475569;
+  background: #eef0f6;
+  color: var(--muted);
 }
 </style>

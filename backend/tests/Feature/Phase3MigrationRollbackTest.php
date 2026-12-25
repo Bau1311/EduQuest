@@ -33,6 +33,7 @@ class Phase3MigrationRollbackTest extends TestCase
             require database_path('migrations/2026_12_24_140001_create_challenge_attempts_and_completions_tables.php'),
             require database_path('migrations/2026_12_24_140002_create_score_and_reward_tables.php'),
             require database_path('migrations/2026_12_24_140003_create_inventory_and_unlock_tables.php'),
+            require database_path('migrations/2026_12_25_000001_create_game_courses_table.php'),
         ];
 
         $tables = ['courses', 'enrollments', 'games', 'rooms', 'game_objects', 'challenges'];

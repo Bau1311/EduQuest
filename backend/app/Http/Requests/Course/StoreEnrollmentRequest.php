@@ -22,9 +22,14 @@ class StoreEnrollmentRequest extends FormRequest
     {
         return [
             'student_id' => [
-                'required',
+                'required_without:student_email',
                 'integer',
                 Rule::exists('users', 'id')->where('role', UserRole::STUDENT->value),
+            ],
+            'student_email' => [
+                'required_without:student_id',
+                'email',
+                Rule::exists('users', 'email')->where('role', UserRole::STUDENT->value),
             ],
         ];
     }

@@ -10,6 +10,9 @@ export class ChallengeModal {
   private readonly adapter: ChallengeSubmissionAdapter;
   private unsubscribe: (() => void) | null = null;
   private activeChallengeId: number | null = null;
+  private activeSubmitController: AbortController | null = null;
+  private autoCloseTimer: ReturnType<typeof setTimeout> | null = null;
+  private submitSeq = 0;
 
   constructor(
     container: HTMLElement,
@@ -20,15 +23,29 @@ export class ChallengeModal {
     this.unsubscribe = runtimeState.subscribe((state) => {
       if (state.activeChallenge) {
         if (this.activeChallengeId !== state.activeChallenge.id) {
+          this.cancelPendingSubmission();
           this.activeChallengeId = state.activeChallenge.id;
           this.render(state.activeChallenge);
         }
       } else {
+        this.cancelPendingSubmission();
         this.activeChallengeId = null;
         this.container.innerHTML = '';
         this.container.style.display = 'none';
       }
     });
+  }
+
+  private cancelPendingSubmission(): void {
+    this.submitSeq += 1;
+    if (this.autoCloseTimer !== null) {
+      globalThis.clearTimeout(this.autoCloseTimer);
+      this.autoCloseTimer = null;
+    }
+    if (this.activeSubmitController) {
+      this.activeSubmitController.abort();
+      this.activeSubmitController = null;
+    }
   }
 
   private render(challenge: ChallengeStudentData): void {
@@ -39,7 +56,7 @@ export class ChallengeModal {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.style.cssText =
-      'background:#1e293b;color:#f8fafc;max-width:480px;width:92%;padding:1.5rem;border-radius:8px;border:1px solid #475569;font-family:system-ui,sans-serif;';
+      'background:#1e293b;color:#f8fafc;max-width:480px;width:92%;max-height:85vh;overflow-y:auto;padding:1.5rem;border-radius:8px;border:1px solid #475569;font-family:system-ui,sans-serif;';
 
     const title = document.createElement('h3');
     title.style.marginTop = '0';
@@ -88,25 +105,85 @@ export class ChallengeModal {
     submitBtn.style.cssText =
       'padding:0.45rem 0.9rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
 
+    const alreadyCompleted =
+      runtimeState.getState().session?.completed_challenge_ids.includes(challenge.id) ?? false;
+    if (alreadyCompleted) {
+      feedback.textContent = 'Challenge already completed.';
+      feedback.style.color = '#86efac';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Completed';
+      submitBtn.style.opacity = '0.6';
+      submitBtn.style.cursor = 'default';
+    }
+
     actions.appendChild(cancelBtn);
     actions.appendChild(submitBtn);
     form.appendChild(actions);
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (this.activeSubmitController !== null) {
+        return;
+      }
+
+      const seq = ++this.submitSeq;
+      const controller = new AbortController();
+      this.activeSubmitController = controller;
       submitBtn.disabled = true;
+      feedback.textContent = 'Submitting answer...';
+      feedback.style.color = '#cbd5e1';
+      const submittedChallengeId = challenge.id;
+
       try {
-        const result = await this.adapter.submit(challenge, {
-          challengeId: challenge.id,
-          answer: getAnswer(),
-        });
+        const result = await this.adapter.submit(
+          challenge,
+          {
+            challengeId: challenge.id,
+            answer: getAnswer(),
+          },
+          { signal: controller.signal },
+        );
+        if (
+          seq !== this.submitSeq ||
+          controller.signal.aborted ||
+          this.activeChallengeId !== submittedChallengeId ||
+          result.status === 'aborted'
+        ) {
+          return;
+        }
         feedback.textContent = result.message;
-        feedback.style.color = result.status === 'rejected' ? '#fca5a5' : '#93c5fd';
+        feedback.style.color =
+          result.status === 'accepted' ? '#86efac' : '#fca5a5';
+        if (result.status === 'accepted') {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Completed';
+          submitBtn.style.opacity = '0.6';
+          submitBtn.style.cursor = 'default';
+          this.autoCloseTimer = globalThis.setTimeout(() => {
+            this.autoCloseTimer = null;
+            if (this.activeChallengeId === submittedChallengeId) {
+              runtimeState.openChallenge(null);
+            }
+          }, 900);
+        }
       } catch {
-        feedback.textContent = 'Submission failed due to a server error.';
+        if (
+          seq !== this.submitSeq ||
+          controller.signal.aborted ||
+          this.activeChallengeId !== submittedChallengeId
+        ) {
+          return;
+        }
+        feedback.textContent =
+          'Submission failed due to a server error. Your answer was preserved — try again.';
         feedback.style.color = '#fca5a5';
       } finally {
-        submitBtn.disabled = false;
+        if (this.activeSubmitController === controller) {
+          this.activeSubmitController = null;
+        }
+        if (this.activeChallengeId === submittedChallengeId && submitBtn.textContent !== 'Completed') {
+          submitBtn.disabled = false;
+        }
       }
     });
 
@@ -147,26 +224,95 @@ export class ChallengeModal {
     }
 
     if (challenge.type === 'sequence_order') {
-      const items = Array.isArray(challenge.public_config.items)
+      const initialItems = Array.isArray(challenge.public_config.items)
         ? challenge.public_config.items.map(String)
         : [];
+      const ordered = [...initialItems];
+
       const hint = document.createElement('p');
-      hint.style.cssText = 'font-size:0.85rem;color:#cbd5e1;';
-      hint.textContent = items.length > 0 ? `Items: ${items.join(', ')}` : 'Enter ordered sequence.';
+      hint.style.cssText = 'font-size:0.85rem;color:#cbd5e1;margin-bottom:0.5rem;';
+      hint.textContent =
+        ordered.length > 0
+          ? 'Drag items or use ↑ / ↓ buttons to arrange in the correct order:'
+          : 'No items configured.';
       form.appendChild(hint);
 
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.placeholder = 'Comma-separated order (e.g. A, B, C)';
-      input.setAttribute('data-testid', 'challenge-input');
-      input.style.cssText = 'width:100%;padding:0.5rem;box-sizing:border-box;margin:0.5rem 0;';
-      form.appendChild(input);
+      const list = document.createElement('div');
+      list.setAttribute('data-testid', 'challenge-input');
+      list.style.cssText = 'display:flex;flex-direction:column;gap:0.4rem;margin:0.5rem 0;';
 
-      return () =>
-        input.value
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
+      let dragIndex: number | null = null;
+
+      const renderList = (): void => {
+        list.innerHTML = '';
+        ordered.forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.draggable = true;
+          row.style.cssText =
+            'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.45rem 0.65rem;background:#0f172a;border:1px solid #334155;border-radius:6px;cursor:grab;';
+
+          row.addEventListener('dragstart', () => {
+            dragIndex = idx;
+          });
+          row.addEventListener('dragover', (e) => {
+            e.preventDefault();
+          });
+          row.addEventListener('drop', (e) => {
+            e.preventDefault();
+            if (dragIndex === null || dragIndex === idx) return;
+            const [moved] = ordered.splice(dragIndex, 1);
+            if (moved !== undefined) {
+              ordered.splice(idx, 0, moved);
+            }
+            dragIndex = null;
+            renderList();
+          });
+
+          const label = document.createElement('span');
+          label.style.cssText = 'font-size:0.9rem;color:#f8fafc;flex:1;';
+          label.textContent = `${idx + 1}. ${item}`;
+
+          const btns = document.createElement('div');
+          btns.style.cssText = 'display:flex;gap:0.25rem;';
+
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.textContent = '↑';
+          upBtn.disabled = idx === 0;
+          upBtn.style.cssText =
+            'padding:0.2rem 0.45rem;background:#334155;color:#f8fafc;border:none;border-radius:4px;cursor:pointer;';
+          upBtn.addEventListener('click', () => {
+            if (idx === 0) return;
+            const [moved] = ordered.splice(idx, 1);
+            if (moved !== undefined) ordered.splice(idx - 1, 0, moved);
+            renderList();
+          });
+
+          const downBtn = document.createElement('button');
+          downBtn.type = 'button';
+          downBtn.textContent = '↓';
+          downBtn.disabled = idx === ordered.length - 1;
+          downBtn.style.cssText =
+            'padding:0.2rem 0.45rem;background:#334155;color:#f8fafc;border:none;border-radius:4px;cursor:pointer;';
+          downBtn.addEventListener('click', () => {
+            if (idx >= ordered.length - 1) return;
+            const [moved] = ordered.splice(idx, 1);
+            if (moved !== undefined) ordered.splice(idx + 1, 0, moved);
+            renderList();
+          });
+
+          btns.appendChild(upBtn);
+          btns.appendChild(downBtn);
+          row.appendChild(label);
+          row.appendChild(btns);
+          list.appendChild(row);
+        });
+      };
+
+      renderList();
+      form.appendChild(list);
+
+      return () => [...ordered];
     }
 
     if (challenge.type === 'item_interaction') {
@@ -214,6 +360,7 @@ export class ChallengeModal {
   }
 
   destroy(): void {
+    this.cancelPendingSubmission();
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.container.innerHTML = '';

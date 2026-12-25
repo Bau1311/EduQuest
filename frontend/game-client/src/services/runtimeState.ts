@@ -7,6 +7,16 @@ import type {
   SessionInventoryItemData,
 } from '../types/api';
 
+export interface SessionResultsSnapshot {
+  game_title: string | null;
+  status: string;
+  total_score: number;
+  total_xp: number;
+  challenges_completed: number;
+  challenges_total: number;
+  duration_seconds?: number | null;
+}
+
 export interface RuntimeUiState {
   bundle: LoadedGameBundle | null;
   session: GameSessionData | null;
@@ -18,6 +28,9 @@ export interface RuntimeUiState {
   inventory: SessionInventoryItemData[];
   selectedInventoryItemId: string | null;
   isInventoryOpen: boolean;
+  isQuestLogOpen: boolean;
+  actionStatusMessage: string | null;
+  completionResults: SessionResultsSnapshot | null;
   errorMessage: string | null;
 }
 
@@ -35,6 +48,9 @@ class RuntimeStateService {
     inventory: [],
     selectedInventoryItemId: null,
     isInventoryOpen: false,
+    isQuestLogOpen: false,
+    actionStatusMessage: null,
+    completionResults: null,
     errorMessage: null,
   };
 
@@ -57,7 +73,9 @@ class RuntimeStateService {
       this.state.isPaused ||
       this.state.activeChallenge !== null ||
       this.state.activeObjectNotice !== null ||
-      this.state.isInventoryOpen
+      this.state.isInventoryOpen ||
+      this.state.isQuestLogOpen ||
+      this.state.completionResults !== null
     );
   }
 
@@ -70,11 +88,16 @@ class RuntimeStateService {
   }
 
   setBundle(bundle: LoadedGameBundle | null, session: GameSessionData | null = null): void {
+    const resumedRoomIndex =
+      bundle && session?.current_room_id != null
+        ? bundle.rooms.findIndex((r) => r.room.id === session.current_room_id)
+        : -1;
+
     this.state = {
       ...this.state,
       bundle,
       session,
-      currentRoomIndex: 0,
+      currentRoomIndex: resumedRoomIndex >= 0 ? resumedRoomIndex : 0,
       isPaused: false,
       activeChallenge: null,
       activeObjectNotice: null,
@@ -82,6 +105,9 @@ class RuntimeStateService {
       inventory: session?.inventory_items ?? [],
       selectedInventoryItemId: null,
       isInventoryOpen: false,
+      isQuestLogOpen: false,
+      actionStatusMessage: null,
+      completionResults: null,
       errorMessage: null,
     };
     this.notify();
@@ -134,7 +160,40 @@ class RuntimeStateService {
   }
 
   setInventoryOpen(open: boolean): void {
-    this.state = { ...this.state, isInventoryOpen: open };
+    this.state = {
+      ...this.state,
+      isInventoryOpen: open,
+      isQuestLogOpen: open ? false : this.state.isQuestLogOpen,
+    };
+    this.notify();
+  }
+
+  setQuestLogOpen(open: boolean): void {
+    this.state = {
+      ...this.state,
+      isQuestLogOpen: open,
+      isInventoryOpen: open ? false : this.state.isInventoryOpen,
+    };
+    this.notify();
+  }
+
+  setActionStatus(message: string | null): void {
+    if (this.state.actionStatusMessage === message) {
+      return;
+    }
+    this.state = { ...this.state, actionStatusMessage: message };
+    this.notify();
+  }
+
+  setCompletionResults(results: SessionResultsSnapshot | null): void {
+    this.state = {
+      ...this.state,
+      completionResults: results,
+      isInventoryOpen: false,
+      isQuestLogOpen: false,
+      activeChallenge: null,
+      activeObjectNotice: null,
+    };
     this.notify();
   }
 

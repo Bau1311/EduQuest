@@ -1,9 +1,10 @@
 import { apiClient } from './client';
+import { getAllPages } from './pagination';
 import type { ApiResponse, GameObject, GameObjectPayload } from '../types/api';
 
 export const objectsApi = {
-  list(roomId: number, page = 1): Promise<ApiResponse<GameObject[]>> {
-    return apiClient.get<ApiResponse<GameObject[]>>(`/rooms/${roomId}/objects?page=${page}`);
+  list(roomId: number, signal?: AbortSignal): Promise<GameObject[]> {
+    return getAllPages(`/rooms/${roomId}/objects`, signal);
   },
 
   create(roomId: number, payload: GameObjectPayload): Promise<ApiResponse<GameObject>> {

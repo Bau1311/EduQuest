@@ -73,8 +73,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function (): void {
         Route::patch('/courses/{course}/enrollments/{enrollment}', [EnrollmentController::class, 'update']);
 
         Route::post('/courses/{course}/games', [GameController::class, 'store']);
+        Route::get('/games/{game}/results', [GameController::class, 'results']);
+        Route::post('/games/{game}/participants', [GameController::class, 'syncParticipants']);
         Route::patch('/games/{game}', [GameController::class, 'update']);
         Route::post('/games/{game}/publish', [GameController::class, 'publish']);
+        Route::post('/games/{game}/unpublish', [GameController::class, 'unpublish']);
         Route::post('/games/{game}/archive', [GameController::class, 'archive']);
 
         Route::post('/games/{game}/rooms', [RoomController::class, 'store']);

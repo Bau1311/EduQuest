@@ -1,311 +1,235 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
-import { ApiClientError } from '../api/client';
-import { objectsApi } from '../api/objects';
-import type { GameObject, GameObjectType } from '../types/api';
-import { validateJsonConfigText } from '../utils/jsonValidation';
+import { computed, nextTick, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { routeId } from '../composables/useResourceRequest';
+import { useRoomObjects } from '../composables/useRoomObjects';
+import { getObjectPresetById, type ObjectPreset } from '../catalog/objectLibrary';
+import type { ChallengeAuthor, GameObject, GameObjectType, OpaqueJson } from '../types/api';
+import { getRoomDimensions } from '../utils/roomCanvasCoords';
+import ConfirmDialog from './ConfirmDialog.vue';
+import ObjectInspector from './ObjectInspector.vue';
+import ObjectLibraryPanel from './ObjectLibraryPanel.vue';
+import RoomCanvas from './RoomCanvas.vue';
+import RoomObjectNavigator from './RoomObjectNavigator.vue';
 
-const OBJECT_TYPES: GameObjectType[] = [
-  'door',
-  'chest',
-  'key',
-  'note',
-  'book',
-  'switch',
-  'npc',
-  'terminal',
-  'prop',
-];
-
-const props = defineProps<{
-  roomId: number;
-  objects: GameObject[];
-  isDraft: boolean;
-}>();
-
+const props = withDefaults(
+  defineProps<{
+    gameId: number;
+    roomId: number;
+    isDraft: boolean;
+    disabled: boolean;
+    layout?: OpaqueJson | null;
+    challenges?: readonly ChallengeAuthor[];
+  }>(),
+  {
+    layout: null,
+    challenges: () => [],
+  },
+);
+const inspector = defineModel<'room' | 'object'>('inspector', { required: true });
 const emit = defineEmits<{
-  'update:objects': [objects: GameObject[]];
+  dirtyChange: [dirty: boolean];
+  refreshRoom: [];
+  objectsChange: [objects: GameObject[]];
 }>();
+const route = useRoute();
+const roomId = computed(() =>
+  routeId(route.params.gameId) === props.gameId && routeId(route.params.roomId) === props.roomId
+    ? props.roomId : null,
+);
+const inspectorPane = ref<HTMLElement | null>(null);
+const {
+  objects, canvasObjects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
+  canInspect, canEdit, accessLost, loading, loadError, pending, reload,
+  selectObject, addObject, saveObject, moveObject, clearDraft,
+  previewMove, commitMove, retryPendingSaves, createObjectAt, createObjectFromPreset, duplicateObject,
+  undo, redo, canUndo, canRedo, canvasSaveStatus, canvasSaveError, hasPendingPositions,
+  deleteTarget, requestDelete, deleteObject, cancelDelete,
+} = useRoomObjects(
+  roomId,
+  computed(() => props.isDraft && !props.disabled),
+  () => emit('refreshRoom'),
+  computed(() => getRoomDimensions(props.layout)),
+);
 
-const error = ref<string | null>(null);
-const saving = ref(false);
-const editingId = ref<number | null>(null);
-
-const form = reactive({
-  type: 'door' as GameObjectType,
-  name: '',
-  x: 0,
-  y: 0,
-  configText: '{}',
+const linkedChallenges = computed(() => {
+  const id = selected.value?.id;
+  if (!id) return [];
+  return props.challenges.filter((ch) => ch.game_object_id === id);
 });
 
-function startEdit(obj: GameObject): void {
-  editingId.value = obj.id;
-  form.type = obj.type;
-  form.name = obj.name;
-  form.x = obj.x;
-  form.y = obj.y;
-  form.configText = obj.config ? JSON.stringify(obj.config, null, 2) : '{}';
-  error.value = null;
-}
-
-function resetForm(): void {
-  editingId.value = null;
-  form.type = 'door';
-  form.name = '';
-  form.x = 0;
-  form.y = 0;
-  form.configText = '{}';
-  error.value = null;
-}
-
-async function handleSubmit(): Promise<void> {
-  error.value = null;
-  if (!form.name.trim()) {
-    error.value = 'Object name is required.';
-    return;
-  }
-
-  const configCheck = validateJsonConfigText(form.configText, true);
-  if (!configCheck.valid) {
-    error.value = configCheck.error;
-    return;
-  }
-
-  saving.value = true;
-  try {
-    if (editingId.value === null) {
-      const res = await objectsApi.create(props.roomId, {
-        type: form.type,
-        name: form.name.trim(),
-        x: form.x,
-        y: form.y,
-        config: configCheck.parsed,
-      });
-      emit('update:objects', [...props.objects, res.data]);
-    } else {
-      const res = await objectsApi.update(props.roomId, editingId.value, {
-        type: form.type,
-        name: form.name.trim(),
-        x: form.x,
-        y: form.y,
-        config: configCheck.parsed,
-      });
-      emit(
-        'update:objects',
-        props.objects.map((o) => (o.id === editingId.value ? res.data : o)),
-      );
-    }
-    resetForm();
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Unable to save object.';
-  } finally {
-    saving.value = false;
+function handlePresetDragStart(preset: ObjectPreset, event: DragEvent): void {
+  if (!canEdit.value) return;
+  event.dataTransfer?.setData('application/x-eduquest-object-preset-id', preset.id);
+  event.dataTransfer?.setData('application/x-eduquest-object-type', preset.type);
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'copy';
   }
 }
 
-async function handleMove(index: number, direction: -1 | 1): Promise<void> {
-  const target = index + direction;
-  if (target < 0 || target >= props.objects.length) {
-    return;
-  }
-  const reordered = [...props.objects];
-  const [item] = reordered.splice(index, 1);
-  if (!item) {
-    return;
-  }
-  reordered.splice(target, 0, item);
-  error.value = null;
-
-  try {
-    const res = await objectsApi.reorder(
-      props.roomId,
-      reordered.map((o) => o.id),
-    );
-    emit('update:objects', res.data);
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Failed to reorder objects.';
-  }
+function handleQuickAddPreset(preset: ObjectPreset): void {
+  if (!canEdit.value) return;
+  const bounds = getRoomDimensions(props.layout);
+  const offset = (objects.value.length % 6) * 24;
+  const x = Math.min(bounds.width, 160 + offset);
+  const y = Math.min(bounds.height, 160 + offset);
+  inspector.value = 'object';
+  createObjectFromPreset(preset, { x, y });
 }
 
-async function handleDelete(objectId: number): Promise<void> {
-  error.value = null;
-  try {
-    await objectsApi.remove(props.roomId, objectId);
-    emit(
-      'update:objects',
-      props.objects.filter((o) => o.id !== objectId),
-    );
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Failed to delete object.';
-  }
+function handleDropCreate(type: GameObjectType, pos: { x: number; y: number }): void {
+  if (!canEdit.value) return;
+  inspector.value = 'object';
+  createObjectAt(type, pos);
 }
+
+function handleDropPreset(presetId: string, pos: { x: number; y: number }): void {
+  if (!canEdit.value) return;
+  const preset = getObjectPresetById(presetId);
+  if (!preset) return;
+  inspector.value = 'object';
+  createObjectFromPreset(preset, pos);
+}
+
+watch(isDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true });
+watch(objects, (next) => emit('objectsChange', next), { immediate: true });
+watch([mode, accessLost], ([next, lost]) => {
+  if (!next || lost) inspector.value = 'room';
+});
+
+function handleSelect(id: number): void {
+  if (selectObject(id)) inspector.value = 'object';
+}
+
+async function handleAdd(): Promise<void> {
+  if (!addObject()) return;
+  inspector.value = 'object';
+  await nextTick();
+  inspectorPane.value?.querySelector<HTMLInputElement>('input[aria-label="Tên vật thể"]')?.focus();
+}
+
+const deleteMessage = computed(() => {
+  const name = deleteTarget.value?.name ?? '';
+  const hasDraft = selected.value?.id === deleteTarget.value?.id && isDirty.value;
+  return hasDraft
+    ? `Xóa “${name}”? Các thay đổi chưa lưu của vật thể này sẽ bị hủy sau khi xóa.`
+    : `Xóa “${name}” khỏi phòng này?`;
+});
 </script>
 
 <template>
-  <section class="card" data-testid="object-editor-panel">
-    <h2>Game Objects ({{ objects.length }})</h2>
-    <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
+  <div data-testid="object-editor-panel">
+    <nav class="section-nav workspace-jumps" aria-label="Các khu vực chỉnh sửa phòng">
+      <a href="#room-objects">Vật thể</a>
+      <a href="#room-canvas">Bản đồ</a>
+      <a href="#room-inspector">Chi tiết</a>
+    </nav>
 
-    <form v-if="isDraft" class="subform" @submit.prevent="handleSubmit">
-      <div class="form-grid">
-        <label>
-          <span>Type</span>
-          <select v-model="form.type" aria-label="Object Type">
-            <option v-for="t in OBJECT_TYPES" :key="t" :value="t">{{ t }}</option>
-          </select>
-        </label>
-        <label>
-          <span>Display Name *</span>
-          <input v-model="form.name" type="text" placeholder="North Steel Door" aria-label="Object Name" />
-        </label>
-        <label>
-          <span>X</span>
-          <input v-model.number="form.x" type="number" aria-label="Object X" />
-        </label>
-        <label>
-          <span>Y</span>
-          <input v-model.number="form.y" type="number" aria-label="Object Y" />
-        </label>
-      </div>
-      <label class="field">
-        <span>Config JSON (max 16 KB, depth 4)</span>
-        <textarea v-model="form.configText" rows="3" class="mono" aria-label="Object Config JSON" />
-      </label>
-      <div class="actions-row">
-        <button type="submit" class="btn-primary" :disabled="saving">
-          {{ saving ? 'Saving...' : editingId === null ? '+ Add Object' : 'Update Object' }}
-        </button>
-        <button v-if="editingId !== null" type="button" class="btn-secondary" @click="resetForm">
-          Cancel Edit
-        </button>
-      </div>
-    </form>
+    <div class="visual-workspace">
+      <RoomObjectNavigator :objects="objects" :selected-id="selected?.id ?? null"
+        :loading="loading" :load-error="loadError" :feedback="listFeedback" :draft-game="isDraft"
+        :can-inspect="canInspect" :can-edit="canEdit" :updating="pending === 'reorder' || pending === 'delete'"
+        @select="handleSelect" @add="handleAdd" @move="moveObject" @delete="requestDelete" @retry="reload" />
 
-    <p v-if="objects.length === 0" class="empty-state">No objects placed in this room yet.</p>
-    <div v-else class="list-stack">
-      <article v-for="(obj, idx) in objects" :key="obj.id" class="item-row">
-        <div>
-          <strong>#{{ obj.sort_order }} {{ obj.name }}</strong>
-          <span class="type-pill">{{ obj.type }}</span>
-          <span class="meta-text">({{ obj.x }}, {{ obj.y }})</span>
+      <div id="room-canvas" tabindex="-1" class="canvas-pane">
+        <ObjectLibraryPanel
+          v-if="isDraft && canEdit"
+          :disabled="!canEdit"
+          @add-preset="handleQuickAddPreset"
+          @drag-start-preset="handlePresetDragStart"
+        />
+
+        <RoomCanvas v-if="!accessLost && (!loading || objects.length) && (!loadError || objects.length)"
+          :objects="canvasObjects" :selected-id="selected?.id ?? null" :layout="layout"
+          :disabled="!canInspect" :can-edit="canEdit" :can-undo="canUndo" :can-redo="canRedo"
+          :save-status="canvasSaveStatus" :save-error="canvasSaveError" :has-pending-save="hasPendingPositions"
+          @select="handleSelect" @preview-move="previewMove" @commit-move="commitMove"
+          @drop-create="handleDropCreate" @drop-preset="handleDropPreset"
+          @undo="undo" @redo="redo" @save="retryPendingSaves" />
+        <section v-else class="card" aria-label="Vị trí vật thể trong phòng">
+          <h2>Vị trí vật thể</h2>
+          <p class="empty-state" :role="loading ? 'status' : undefined">
+            {{ loading ? 'Đang tải vị trí đã lưu…' : 'Không tải được vị trí vật thể. Hãy thử lại từ danh sách vật thể.' }}
+          </p>
+        </section>
+      </div>
+
+      <section id="room-inspector" ref="inspectorPane" class="card inspector-pane" aria-label="Chi tiết phòng và vật thể" tabindex="-1">
+        <div class="inspector-switch" role="group" aria-label="Chế độ xem chi tiết">
+          <button type="button" :aria-pressed="inspector === 'room'" @click="inspector = 'room'">Phòng</button>
+          <button type="button" :aria-pressed="inspector === 'object'" :disabled="!mode || accessLost"
+            @click="inspector = 'object'">Vật thể <span v-if="isDirty" aria-label="có thay đổi chưa lưu">•</span></button>
         </div>
-        <div v-if="isDraft" class="actions-row">
-          <button v-if="idx > 0" type="button" class="btn-secondary" @click="handleMove(idx, -1)">↑</button>
-          <button
-            v-if="idx < objects.length - 1"
-            type="button"
-            class="btn-secondary"
-            @click="handleMove(idx, 1)"
-          >
-            ↓
-          </button>
-          <button type="button" class="btn-secondary" @click="startEdit(obj)">Edit</button>
-          <button type="button" class="btn-danger-sm" @click="handleDelete(obj.id)">Delete</button>
+        <div v-show="inspector === 'room'">
+          <slot name="room-inspector" />
         </div>
-      </article>
+        <ObjectInspector v-if="mode && !accessLost" v-show="inspector === 'object'"
+          v-model="draft" :mode="mode" :selected="selected" :linked-challenges="linkedChallenges" :dirty="isDirty"
+          :readonly="!canEdit || (mode === 'edit' && !selected)" :pending="pending === 'save'"
+          :fields="fields" :error="error" :success="success" @save="saveObject" @cancel="clearDraft"
+          @duplicate="selected && duplicateObject(selected.id)" @delete="selected && requestDelete(selected.id)" />
+      </section>
     </div>
-  </section>
+
+    <ConfirmDialog :open="!!deleteTarget" title="Xóa vật thể" :message="deleteMessage"
+      confirm-label="Xóa vật thể" :busy="pending === 'delete'" @confirm="deleteObject" @cancel="cancelDelete" />
+  </div>
 </template>
 
 <style scoped>
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.subform {
-  padding: 1rem;
-  background: #f8fafc;
-  border-radius: 6px;
-  margin-bottom: 1rem;
-}
-.form-grid {
+.visual-workspace {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  grid-template-columns: minmax(13rem, .82fr) minmax(0, 1.58fr) minmax(16rem, 1fr);
+  align-items: start;
+  gap: var(--space-3);
 }
-.form-grid label,
-.field {
+.canvas-pane, .inspector-pane { min-width: 0; }
+.inspector-pane { padding: var(--space-3); }
+.inspector-switch {
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.65rem;
+  gap: .25rem;
+  padding: .28rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  margin-bottom: var(--space-3);
 }
-.form-grid input,
-.form-grid select,
-.field textarea {
-  padding: 0.4rem 0.6rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
+.inspector-switch button {
+  flex: 1 1 0;
+  min-height: 2.1rem;
+  border: 1px solid transparent;
+  border-radius: .42rem;
+  background: transparent;
+  color: var(--muted);
+  font-size: .85rem;
+  font-weight: 650;
 }
-.mono {
-  font-family: ui-monospace, monospace;
-  font-size: 0.85rem;
+.inspector-switch button[aria-pressed="true"] {
+  color: var(--accent-hover);
+  border-color: var(--line);
+  background: var(--surface);
 }
-.list-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.item-row {
-  display: flex;
-  justify-content: space-between;
+.workspace-jumps { display: none; }
+.palette-bar { padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
+.palette-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem; margin-bottom: .45rem; }
+.palette-items { display: flex; flex-wrap: wrap; gap: .35rem; }
+.palette-chip {
+  display: inline-flex;
   align-items: center;
-  padding: 0.75rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  gap: .35rem;
+  padding: .32rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: grab;
 }
-.actions-row {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-.type-pill {
-  margin-left: 0.5rem;
-  padding: 0.15rem 0.45rem;
-  background: #e0f2fe;
-  color: #0369a1;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-family: monospace;
-}
-.meta-text,
-.empty-state {
-  margin-left: 0.5rem;
-  color: #64748b;
-  font-size: 0.85rem;
-}
-.btn-primary {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-secondary {
-  padding: 0.35rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-danger-sm {
-  padding: 0.35rem 0.65rem;
-  border: none;
-  background: #dc2626;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
+.palette-chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); }
+.palette-chip:active { cursor: grabbing; }
+@media (max-width: 1160px) {
+  .visual-workspace { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .workspace-jumps { display: flex; }
 }
 </style>

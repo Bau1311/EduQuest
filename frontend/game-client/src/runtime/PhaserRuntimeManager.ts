@@ -14,15 +14,33 @@ export class PhaserRuntimeManager {
     return this.activeGameId;
   }
 
-  start(parent: string | HTMLElement, gameId: number): void {
+  start(
+    parent: string | HTMLElement,
+    gameId: number,
+    onExitToLauncher?: (reason?: 'game-unavailable') => void,
+  ): void {
     if (this.game !== null) {
       this.destroy();
     }
 
     this.activeGameId = gameId;
+    if (typeof parent === 'string' && typeof document !== 'undefined') {
+      const host = document.getElementById(parent);
+      if (host) host.innerHTML = '';
+    } else if (typeof parent !== 'string') {
+      parent.innerHTML = '';
+    }
     const config = createGameConfig(parent);
-    this.game = new Phaser.Game(config);
-    this.game.registry.set('gameId', gameId);
+    const game = new Phaser.Game(config);
+    this.game = game;
+    game.registry.set('gameId', gameId);
+    if (onExitToLauncher) {
+      game.events.once('exit-to-launcher', (reason?: 'game-unavailable') => {
+        if (this.game === game) {
+          onExitToLauncher(reason);
+        }
+      });
+    }
   }
 
   destroy(): void {

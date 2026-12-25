@@ -1,0 +1,36 @@
+# Isolated test-only Compose stack for EduQuest B1 Runtime Verification.
+# Does NOT expose host port 3306 and does NOT touch host MySQL80 data.
+
+services:
+  mysql-test:
+    image: mysql:8.0
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+      MYSQL_DATABASE: eduquest_test
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  php-test:
+    build:
+      context: ..
+      dockerfile: backend/docker/php-test.Dockerfile
+    working_dir: /var/www/html
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      mysql-test:
+        condition: service_healthy
+    environment:
+      APP_ENV: testing
+      DB_CONNECTION: mysql
+      DB_HOST: mysql-test
+      DB_PORT: 3306
+      DB_DATABASE: eduquest_test
+      DB_USERNAME: root
+      DB_PASSWORD: ""

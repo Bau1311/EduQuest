@@ -1,17 +1,18 @@
 import { apiClient } from './client';
-import type { ApiResponse, Game, GamePayload } from '../types/api';
+import { getAllPages } from './pagination';
+import type { ApiResponse, Game, GamePayload, GameStudentResult } from '../types/api';
 
 export const gamesApi = {
-  listAll(page = 1): Promise<ApiResponse<Game[]>> {
-    return apiClient.get<ApiResponse<Game[]>>(`/games?page=${page}`);
+  listAll(signal?: AbortSignal): Promise<Game[]> {
+    return getAllPages('/games', signal);
   },
 
-  listByCourse(courseId: number, page = 1): Promise<ApiResponse<Game[]>> {
-    return apiClient.get<ApiResponse<Game[]>>(`/courses/${courseId}/games?page=${page}`);
+  listByCourse(courseId: number, signal?: AbortSignal): Promise<Game[]> {
+    return getAllPages(`/courses/${courseId}/games`, signal);
   },
 
-  get(gameId: number): Promise<ApiResponse<Game>> {
-    return apiClient.get<ApiResponse<Game>>(`/games/${gameId}`);
+  get(gameId: number, signal?: AbortSignal): Promise<ApiResponse<Game>> {
+    return apiClient.get<ApiResponse<Game>>(`/games/${gameId}`, signal);
   },
 
   create(courseId: number, payload: GamePayload): Promise<ApiResponse<Game>> {
@@ -26,7 +27,25 @@ export const gamesApi = {
     return apiClient.post<ApiResponse<Game>>(`/games/${gameId}/publish`);
   },
 
+  unpublish(gameId: number): Promise<ApiResponse<Game>> {
+    return apiClient.post<ApiResponse<Game>>(`/games/${gameId}/unpublish`);
+  },
+
   archive(gameId: number): Promise<ApiResponse<Game>> {
     return apiClient.post<ApiResponse<Game>>(`/games/${gameId}/archive`);
+  },
+
+  listResults(gameId: number, signal?: AbortSignal): Promise<GameStudentResult[]> {
+    return getAllPages(`/games/${gameId}/results`, signal);
+  },
+
+  syncParticipants(
+    gameId: number,
+    payload: { course_ids: number[]; extra_student_emails?: string[] },
+  ): Promise<ApiResponse<Game> & { missing_emails?: string[] }> {
+    return apiClient.post<ApiResponse<Game> & { missing_emails?: string[] }>(
+      `/games/${gameId}/participants`,
+      payload,
+    );
   },
 };

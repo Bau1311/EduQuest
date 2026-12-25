@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1;
 
 use App\Engines\ChallengeEngine;
-use App\Engines\GameEngine;
-use App\Enums\ChallengeStatus;
-use App\Enums\GameSessionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Gameplay\SubmitChallengeRequest;
 use App\Http\Resources\GameSessionResource;
@@ -19,7 +16,6 @@ use Illuminate\Support\Facades\Gate;
 class ChallengeSubmissionController extends Controller
 {
     public function __construct(
-        private readonly GameEngine $gameEngine,
         private readonly ChallengeEngine $challengeEngine,
     ) {}
 
@@ -30,26 +26,27 @@ class ChallengeSubmissionController extends Controller
     ): JsonResponse {
         Gate::authorize('operate', $session);
 
-        $this->gameEngine->refreshExpiration($session);
-        if ($session->status !== GameSessionStatus::ACTIVE) {
-            return response()->json([
-                'error' => [
-                    'code' => 'SESSION_NOT_ACTIVE',
-                    'message' => 'Cannot submit challenges to a non-active session.',
-                ],
-            ], 409);
-        }
-
-        if ($challenge->room?->game_id !== $session->game_id || $challenge->status !== ChallengeStatus::ACTIVE) {
-            abort(404);
-        }
-
         $result = $this->challengeEngine->submit(
             $session,
             $challenge,
             $request->validated('answer'),
             $request->validated('idempotency_key'),
+            enforceRoomContext: true,
         );
+
+        if (($result['ok'] ?? true) === false) {
+            $status = $result['status'] ?? 409;
+            if ($status === 404) {
+                abort(404);
+            }
+
+            return response()->json([
+                'error' => [
+                    'code' => $result['code'] ?? 'CHALLENGE_SUBMISSION_FAILED',
+                    'message' => $result['message'] ?? 'Unable to submit challenge.',
+                ],
+            ], $status);
+        }
 
         return response()->json([
             'data' => [

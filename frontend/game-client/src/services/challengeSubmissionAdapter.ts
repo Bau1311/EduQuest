@@ -1,7 +1,7 @@
-import { ApiClientError } from '../api/client';
+import { ApiClientError, isAbortError } from '../api/client';
+import type { ChallengeStudentData, RequestOptions } from '../types/api';
 import { gameplaySessionService } from './gameplaySessionService';
 import { runtimeState } from './runtimeState';
-import type { ChallengeStudentData } from '../types/api';
 
 export interface ChallengeSubmissionPayload {
   challengeId: number;
@@ -9,7 +9,7 @@ export interface ChallengeSubmissionPayload {
 }
 
 export interface ChallengeSubmissionResult {
-  status: 'accepted' | 'rejected' | 'error';
+  status: 'accepted' | 'rejected' | 'error' | 'aborted';
   message: string;
 }
 
@@ -17,6 +17,7 @@ export interface ChallengeSubmissionAdapter {
   submit(
     challenge: ChallengeStudentData,
     payload: ChallengeSubmissionPayload,
+    options?: RequestOptions,
   ): Promise<ChallengeSubmissionResult>;
 }
 
@@ -24,6 +25,7 @@ export const authoritativeSubmissionAdapter: ChallengeSubmissionAdapter = {
   async submit(
     challenge: ChallengeStudentData,
     payload: ChallengeSubmissionPayload,
+    options?: RequestOptions,
   ): Promise<ChallengeSubmissionResult> {
     const empty =
       typeof payload.answer === 'string'
@@ -45,6 +47,7 @@ export const authoritativeSubmissionAdapter: ChallengeSubmissionAdapter = {
       };
     }
 
+    const activeSessionId = session.id;
     const idempotencyKey =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
         ? crypto.randomUUID()
@@ -52,11 +55,20 @@ export const authoritativeSubmissionAdapter: ChallengeSubmissionAdapter = {
 
     try {
       const res = await gameplaySessionService.submitChallenge(
-        session.id,
+        activeSessionId,
         challenge.id,
         payload.answer,
         idempotencyKey,
+        options,
       );
+
+      if (options?.signal?.aborted || runtimeState.getState().session?.id !== activeSessionId) {
+        return {
+          status: 'aborted',
+          message: 'Submission cancelled.',
+        };
+      }
+
       runtimeState.setSession(res.session);
 
       if (res.is_correct) {
@@ -75,6 +87,12 @@ export const authoritativeSubmissionAdapter: ChallengeSubmissionAdapter = {
         message: `${res.feedback} (Attempt #${res.attempts_count})`,
       };
     } catch (err) {
+      if (options?.signal?.aborted || isAbortError(err)) {
+        return {
+          status: 'aborted',
+          message: 'Submission cancelled.',
+        };
+      }
       return {
         status: 'error',
         message: err instanceof ApiClientError ? err.message : 'Unable to submit answer.',
