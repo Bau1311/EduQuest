@@ -41,6 +41,9 @@ export function useResourceRequest<Identity, Data>(
   const data = shallowRef<Data | null>(null);
   const loading = ref(false);
   const loadError = ref<string | null>(null);
+  const loadErrorStatus = ref<number | null>(null);
+  const accessLost = computed(() => loadErrorStatus.value === 401 ||
+    loadErrorStatus.value === 403 || loadErrorStatus.value === 404);
   const pending = ref<string | null>(null);
   const canMutate = computed(() => data.value !== null && !loading.value && !loadError.value && !pending.value);
   let scope: ResourceScope<Identity> | null = null;
@@ -60,8 +63,12 @@ export function useResourceRequest<Identity, Data>(
       if (!isCurrent()) return;
       options.loaded?.(result, data.value);
       data.value = result;
+      loadErrorStatus.value = null;
     } catch (error) {
-      if (isCurrent()) loadError.value = requestMessage(error, options.loadMessage);
+      if (isCurrent()) {
+        loadError.value = requestMessage(error, options.loadMessage);
+        loadErrorStatus.value = error instanceof ApiClientError ? error.status : null;
+      }
     } finally {
       controller.abort();
       if (isCurrent()) {
@@ -116,6 +123,7 @@ export function useResourceRequest<Identity, Data>(
     pending.value = null;
     loading.value = false;
     loadError.value = null;
+    loadErrorStatus.value = null;
     options.reset?.();
     if (session === null || session !== owningSession) return;
     if (next === null) {
@@ -128,5 +136,5 @@ export function useResourceRequest<Identity, Data>(
   }, { immediate: true, flush: 'sync' });
 
   onScopeDispose(leaveScope);
-  return { data, loading, loadError, pending, canMutate, reload, mutate };
+  return { data, loading, loadError, accessLost, pending, canMutate, reload, mutate };
 }

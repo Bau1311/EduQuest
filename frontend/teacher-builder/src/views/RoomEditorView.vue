@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { RouterLink, useRoute } from 'vue-router';
 import { gamesApi } from '../api/games';
 import { roomsApi } from '../api/rooms';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import FormField from '../components/FormField.vue';
 import GameObjectEditorPanel from '../components/GameObjectEditorPanel.vue';
+import JsonConfigField from '../components/JsonConfigField.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
-import type { Room } from '../types/api';
-import { validateJsonConfigText } from '../utils/jsonValidation';
+import type { Room, RoomPayload } from '../types/api';
+import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
 
 const route = useRoute();
 const roomIdentity = computed<{ gameId: number; roomId: number } | null>((previous) => {
@@ -21,7 +22,7 @@ const roomIdentity = computed<{ gameId: number; roomId: number } | null>((previo
   if (previous && previous.gameId === gameId && previous.roomId === roomId) return previous;
   return { gameId, roomId };
 });
-const editForm = reactive({ name: '', description: '', layoutText: '{}' });
+const editForm = reactive({ name: '', description: '', layoutText: 'null' });
 const saveMessage = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
@@ -29,16 +30,16 @@ const fieldErrors = ref<Record<string, string[]>>({});
 function fillRoom(room: Room): void {
   editForm.name = room.name;
   editForm.description = room.description ?? '';
-  editForm.layoutText = JSON.stringify(room.layout ?? {}, null, 2);
+  editForm.layoutText = formatOpaqueJson(room.layout);
 }
 
 function roomChanged(room: Room): boolean {
   return editForm.name !== room.name ||
     editForm.description !== (room.description ?? '') ||
-    editForm.layoutText !== JSON.stringify(room.layout ?? {}, null, 2);
+    editForm.layoutText !== formatOpaqueJson(room.layout);
 }
 
-const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(roomIdentity, {
+const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate } = useResourceRequest(roomIdentity, {
   invalidMessage: 'Invalid game or room ID.',
   loadMessage: 'Unable to load room.',
   async load({ gameId, roomId }, signal) {
@@ -55,37 +56,52 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
     if (!previous || !roomChanged(previous.room)) fillRoom(current.room);
   },
   reset() {
-    Object.assign(editForm, { name: '', description: '', layoutText: '{}' });
+    Object.assign(editForm, { name: '', description: '', layoutText: 'null' });
     saveMessage.value = saveError.value = null;
     fieldErrors.value = {};
   },
 });
-const game = computed(() => data.value?.game);
-const room = computed(() => data.value?.room);
+const game = computed(() => accessLost.value ? undefined : data.value?.game);
+const room = computed(() => accessLost.value ? undefined : data.value?.room);
 const isDraft = computed(() => game.value?.status === 'draft');
 const isDirty = computed(() => room.value !== undefined && roomChanged(room.value));
 useUnsavedGuard(isDirty);
 
 function discardRoomDraft(): void {
-  if (room.value) fillRoom(room.value);
+  if (!room.value || pending.value) return;
+  fillRoom(room.value);
+  saveError.value = saveMessage.value = null;
+  fieldErrors.value = {};
 }
 
 function handleSaveRoom(): void {
-  if (!isDraft.value || !canMutate.value || !isDirty.value) return;
+  const saved = room.value;
+  if (!saved || !isDraft.value || !canMutate.value || !isDirty.value) return;
   saveError.value = saveMessage.value = null;
   fieldErrors.value = {};
 
-  const layoutCheck = validateJsonConfigText(editForm.layoutText, true);
-  if (!layoutCheck.valid) {
-    fieldErrors.value = { layout: [layoutCheck.error] };
-    return;
+  const changes: Partial<RoomPayload> = {};
+  if (editForm.name !== saved.name) {
+    const name = editForm.name.trim();
+    if (!name) {
+      fieldErrors.value = { name: ['Enter a room name.'] };
+      return;
+    }
+    changes.name = name;
+  }
+  if (editForm.description !== (saved.description ?? '')) {
+    changes.description = editForm.description.trim() || null;
+  }
+  if (editForm.layoutText !== formatOpaqueJson(saved.layout)) {
+    const layout = validateOpaqueJson(editForm.layoutText);
+    if (!layout.valid) {
+      fieldErrors.value = { layout: [layout.error] };
+      return;
+    }
+    changes.layout = layout.parsed;
   }
 
-  void mutate('save', ({ identity }) => roomsApi.update(identity.gameId, identity.roomId, {
-    name: editForm.name.trim(),
-    description: editForm.description.trim() || null,
-    layout: layoutCheck.parsed,
-  }), ({ data: updated }, snapshot) => {
+  void mutate('save', ({ identity }) => roomsApi.update(identity.gameId, identity.roomId, changes), ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, room: updated };
     fillRoom(updated);
     saveMessage.value = 'Room saved.';
@@ -100,7 +116,7 @@ function handleSaveRoom(): void {
   <AppLayout>
     <BreadcrumbNav
       :items="[
-        { label: 'Dashboard', to: '/' },
+        { label: 'Games', to: '/games' },
         ...(game
           ? [
               { label: `Course #${game.course_id}`, to: `/courses/${game.course_id}` },
@@ -111,46 +127,54 @@ function handleSaveRoom(): void {
       ]"
     />
 
-    <p v-if="loading" class="card empty-state" role="status">Loading room editor…</p>
+    <p v-if="loading && !room" class="card empty-state" role="status">Loading room editor…</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
       <button v-if="roomIdentity" type="button" class="btn-secondary" @click="reload">Retry</button>
     </div>
 
-    <template v-if="game && room && !loadError">
+    <template v-if="game && room">
       <header class="page-header">
-        <div class="title-wrap">
-          <h1>{{ room.name }}</h1>
-          <StatusBadge :status="game.status" />
+        <div>
+          <div class="title-wrap">
+            <h1>{{ room.name }}</h1>
+            <StatusBadge :status="game.status" />
+            <span v-if="isDirty" class="editor-dirty" role="status">Unsaved room changes</span>
+          </div>
+          <p>{{ game.title }}</p>
+        </div>
+        <div class="actions-row">
+          <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-secondary">
+            Back to game workspace
+          </RouterLink>
+          <button v-if="isDraft" type="submit" form="room-details-form" class="btn-primary"
+            :disabled="!canMutate || !isDirty">
+            {{ pending === 'save' ? 'Saving…' : 'Save room changes' }}
+          </button>
         </div>
       </header>
+      <p v-if="!isDraft" class="info-banner">This {{ game.status }} game is read-only. You can inspect the room and its objects.</p>
       <section class="card">
-        <h2 class="section-header">Room details</h2>
+        <h2 class="section-header">Room inspector</h2>
 
         <p v-if="saveMessage" role="status" class="success-banner">{{ saveMessage }}</p>
         <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
 
-        <form @submit.prevent="handleSaveRoom">
+        <form id="room-details-form" aria-label="Room details" @submit.prevent="handleSaveRoom">
           <FormField v-slot="{ input }" label="Room name" :error="fieldErrors.name?.[0]">
-            <input v-bind="input" v-model="editForm.name" type="text" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
+            <input v-bind="input" v-model="editForm.name" type="text" maxlength="255" :readonly="!isDraft || !canMutate" />
           </FormField>
           <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
-            <textarea v-bind="input" v-model="editForm.description" rows="2" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
+            <textarea v-bind="input" v-model="editForm.description" rows="3" maxlength="5000" :readonly="!isDraft || !canMutate" />
           </FormField>
-          <FormField v-slot="{ input }" label="Layout JSON" :error="fieldErrors.layout?.[0]">
-            <textarea v-bind="input" v-model="editForm.layoutText" rows="3" class="mono" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
-          </FormField>
-          <button
-            v-if="isDraft"
-            type="submit"
-            class="btn-primary"
-            :disabled="!canMutate || !isDirty"
-          >
-            {{ pending === 'save' ? 'Saving…' : 'Save room' }}
-          </button>
-          <div v-else-if="isDirty" class="actions-row">
-            <p class="note">Your unsaved room details are retained here for copying.</p>
-            <button type="button" class="btn-secondary" @click="discardRoomDraft">Discard room draft</button>
+          <JsonConfigField v-model="editForm.layoutText" label="Layout JSON"
+            help="Use null for no layout, or supply an existing JSON object or array."
+            :error="fieldErrors.layout?.[0]" :readonly="!isDraft || !canMutate" />
+          <div v-if="isDirty" class="actions-row">
+            <p v-if="!isDraft" class="note">Your unsaved room details are retained here for copying.</p>
+            <button type="button" class="btn-secondary" :disabled="pending !== null" @click="discardRoomDraft">
+              Discard room draft
+            </button>
           </div>
         </form>
       </section>
@@ -170,3 +194,14 @@ function handleSaveRoom(): void {
     </template>
   </AppLayout>
 </template>
+
+<style scoped>
+.editor-dirty {
+  padding: .2rem .55rem;
+  border-radius: 999px;
+  color: var(--warning-ink);
+  background: var(--warning-soft);
+  font-size: .8rem;
+  font-weight: 650;
+}
+</style>
