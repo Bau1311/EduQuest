@@ -89,13 +89,35 @@ export interface Enrollment {
   id: number;
   course_id: number;
   student_id: number;
+  student_name?: string | null;
+  student_email?: string | null;
   status: EnrollmentStatus;
   enrolled_at: string | null;
+}
+
+export interface EnrollmentPayload {
+  student_id?: number;
+  student_email?: string;
+}
+
+export interface GameStudentResult {
+  id: number;
+  session_id: number;
+  student_id: number;
+  student_name: string;
+  student_email: string;
+  status: 'active' | 'completed' | 'expired' | 'abandoned';
+  total_score: number;
+  total_xp: number;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_seconds: number | null;
 }
 
 export interface Game {
   id: number;
   course_id: number;
+  assigned_course_ids?: number[];
   title: string;
   description: string | null;
   status: GameStatus;

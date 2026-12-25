@@ -10,6 +10,7 @@ import GameTemplateLibraryView from '../views/GameTemplateLibraryView.vue';
 import GameCatalogView from '../views/GameCatalogView.vue';
 import GameWorkspaceView from '../views/GameWorkspaceView.vue';
 import LoginView from '../views/LoginView.vue';
+import MapLibraryView from '../views/MapLibraryView.vue';
 import RoomEditorView from '../views/RoomEditorView.vue';
 
 const routes: RouteRecordRaw[] = [
@@ -42,6 +43,12 @@ const routes: RouteRecordRaw[] = [
     path: '/templates',
     name: 'templates',
     component: GameTemplateLibraryView,
+    meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
+  },
+  {
+    path: '/maps',
+    name: 'maps',
+    component: MapLibraryView,
     meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
   },
   {

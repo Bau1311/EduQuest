@@ -17,6 +17,7 @@ const sections = [
   { name: 'home', label: vi.nav.overview, icon: 'overview', routes: ['home'] },
   { name: 'courses', label: vi.nav.courses, icon: 'courses', routes: ['courses', 'course-detail'] },
   { name: 'templates', label: 'Thư viện mẫu', icon: 'draft', routes: ['templates'] },
+  { name: 'maps', label: 'Thư viện bản đồ', icon: 'room', routes: ['maps'] },
   { name: 'games', label: vi.nav.games, icon: 'games', routes: ['games', 'game-workspace', 'room-editor', 'game-preview'] },
 ] as const;
 const currentSection = computed(() => sections.find((section) =>

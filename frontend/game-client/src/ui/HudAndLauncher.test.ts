@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { authState } from '../auth/authState';
 import { runtimeState } from '../services/runtimeState';
 import { GameLauncherOverlay } from './GameLauncherOverlay';
 import { HudOverlays } from './HudOverlays';
@@ -18,9 +19,44 @@ describe('Phase 5.5: GameLauncherOverlay & HudOverlays', () => {
     vi.restoreAllMocks();
   });
 
-  it('lists published games and launches selected game', async () => {
-    fetchMock.mockResolvedValueOnce(
-      new Response(
+  it('lists published games, shows student name, and launches selected game', async () => {
+    vi.spyOn(authState, 'getUser').mockReturnValue({
+      id: 3,
+      name: 'Nguyen Van A',
+      email: 'student@eduquest.test',
+      role: 'student',
+      status: 'active',
+      last_login_at: null,
+    });
+
+    fetchMock.mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname.replace('/api/v1', '');
+      if (path.startsWith('/sessions')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 10,
+                user_id: 3,
+                game_id: 5,
+                current_room_id: 1,
+                status: 'completed',
+                total_score: 250,
+                total_xp: 120,
+                started_at: null,
+                expires_at: null,
+                completed_at: null,
+                completed_challenge_ids: [],
+                inventory_items: [],
+                unlocks: [],
+                reward_grants: [],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
         JSON.stringify({
           data: [
             {
@@ -35,15 +71,51 @@ describe('Phase 5.5: GameLauncherOverlay & HudOverlays', () => {
           ],
         }),
         { status: 200 },
-      ),
-    );
+      );
+    });
 
     const container = document.createElement('div');
     const onSelect = vi.fn();
     const launcher = new GameLauncherOverlay(container, onSelect);
     await launcher.show();
 
+    expect(container.textContent).toContain('Nguyen Van A');
+    expect(container.textContent).toContain('250');
+    expect(container.textContent).toContain('120');
     expect(container.textContent).toContain('Cipher Room');
+
+    fetchMock.mockImplementationOnce(async () =>
+      new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: 5,
+              course_id: 1,
+              title: 'Cipher Room',
+              description: 'Solve ciphers',
+              status: 'published',
+              version: 1,
+              published_at: null,
+            },
+            {
+              id: 9,
+              course_id: 1,
+              title: 'Newly Published Room',
+              description: 'Fresh game',
+              status: 'published',
+              version: 1,
+              published_at: null,
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    ).mockImplementationOnce(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    (container.querySelector('[data-testid="launcher-refresh"]') as HTMLButtonElement).click();
+    await vi.waitFor(() => {
+      expect(container.textContent).toContain('Newly Published Room');
+    });
+
     (container.querySelector('[data-testid="play-game-5"]') as HTMLButtonElement).click();
     expect(onSelect).toHaveBeenCalledWith(5);
   });

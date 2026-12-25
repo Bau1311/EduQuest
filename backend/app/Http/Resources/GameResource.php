@@ -18,9 +18,15 @@ class GameResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $assignedIds = $this->assignedCourses()->pluck('courses.id')->all();
+        if ($assignedIds === []) {
+            $assignedIds = [$this->course_id];
+        }
+
         return [
             'id' => $this->id,
             'course_id' => $this->course_id,
+            'assigned_course_ids' => $assignedIds,
             'title' => $this->title,
             'description' => $this->description,
             'status' => $this->status->value,

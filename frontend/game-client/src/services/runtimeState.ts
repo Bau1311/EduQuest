@@ -14,6 +14,7 @@ export interface SessionResultsSnapshot {
   total_xp: number;
   challenges_completed: number;
   challenges_total: number;
+  duration_seconds?: number | null;
 }
 
 export interface RuntimeUiState {

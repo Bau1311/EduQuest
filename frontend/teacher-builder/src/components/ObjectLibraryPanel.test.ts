@@ -22,10 +22,10 @@ describe('Phase 3: ObjectLibraryPanel', () => {
 
     // Filter by category and type
     await wrapper.get('select[aria-label="Lọc theo nhóm vật thể"]').setValue('decor');
-    expect(wrapper.findAll('.preset-card')).toHaveLength(2);
+    expect(wrapper.findAll('.preset-card')).toHaveLength(4);
     await wrapper.get('select[aria-label="Lọc theo nhóm vật thể"]').setValue('');
     await wrapper.get('select[aria-label="Lọc theo loại vật thể mẫu"]').setValue('key');
-    expect(wrapper.findAll('.preset-card')).toHaveLength(2);
+    expect(wrapper.findAll('.preset-card')).toHaveLength(4);
   });
 
   it('emits addPreset on quick-add click and dragStartPreset on dragstart', async () => {

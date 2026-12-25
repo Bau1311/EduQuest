@@ -22,6 +22,8 @@ class EnrollmentResource extends JsonResource
             'id' => $this->id,
             'course_id' => $this->course_id,
             'student_id' => $this->student_id,
+            'student_name' => $this->whenLoaded('student', fn () => $this->student?->name),
+            'student_email' => $this->whenLoaded('student', fn () => $this->student?->email),
             'status' => $this->status->value,
             'enrolled_at' => $this->enrolled_at?->toIso8601String(),
         ];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Enums\CourseStatus;
 use App\Enums\EnrollmentStatus;
 use App\Enums\UserRole;
 use App\Models\Course;
@@ -22,13 +23,28 @@ class GamePolicy
             return $game->isOwnedBy($user);
         }
 
-        return $game->isPublished()
-            && $game->course !== null
+        if (! $game->isPublished()) {
+            return false;
+        }
+
+        $enrolledInPrimary = $game->course !== null
             && $game->course->isActive()
             && $game->course->enrollments()
                 ->where('student_id', $user->id)
                 ->where('status', EnrollmentStatus::ACTIVE->value)
                 ->exists();
+
+        if ($enrolledInPrimary) {
+            return true;
+        }
+
+        return $game->assignedCourses()
+            ->where('status', CourseStatus::ACTIVE->value)
+            ->whereHas('enrollments', function ($eq) use ($user): void {
+                $eq->where('student_id', $user->id)
+                    ->where('status', EnrollmentStatus::ACTIVE->value);
+            })
+            ->exists();
     }
 
     public function createInCourse(User $user, Course $course): bool

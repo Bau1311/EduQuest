@@ -20,6 +20,12 @@ export class PhaserRuntimeManager {
     }
 
     this.activeGameId = gameId;
+    if (typeof parent === 'string' && typeof document !== 'undefined') {
+      const host = document.getElementById(parent);
+      if (host) host.innerHTML = '';
+    } else if (typeof parent !== 'string') {
+      parent.innerHTML = '';
+    }
     const config = createGameConfig(parent);
     this.game = new Phaser.Game(config);
     this.game.registry.set('gameId', gameId);

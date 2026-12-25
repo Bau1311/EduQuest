@@ -71,10 +71,25 @@ export class HudOverlays {
     stats.style.cssText =
       'display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:0.65rem;margin:1rem 0;';
 
+    const durationSec = results.duration_seconds ?? (() => {
+      const s = runtimeState.getState().session;
+      if (!s?.started_at) return null;
+      const startMs = Date.parse(s.started_at);
+      const endMs = s.completed_at ? Date.parse(s.completed_at) : Date.now();
+      return Number.isFinite(startMs) && Number.isFinite(endMs)
+        ? Math.max(0, Math.floor((endMs - startMs) / 1000))
+        : null;
+    })();
+    const durationText =
+      durationSec !== null
+        ? `${String(Math.floor(durationSec / 60)).padStart(2, '0')}:${String(durationSec % 60).padStart(2, '0')}`
+        : '—';
+
     const statRows: ReadonlyArray<readonly [string, string]> = [
       ['Final Score', String(results.total_score)],
       ['Total XP', String(results.total_xp)],
       ['Challenges', `${results.challenges_completed}/${results.challenges_total}`],
+      ['Play Time', durationText],
     ];
 
     for (const [label, value] of statRows) {

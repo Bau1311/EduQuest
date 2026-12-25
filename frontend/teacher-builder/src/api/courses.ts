@@ -5,6 +5,7 @@ import type {
   Course,
   CoursePayload,
   Enrollment,
+  EnrollmentPayload,
   EnrollmentStatus,
 } from '../types/api';
 
@@ -33,10 +34,15 @@ export const coursesApi = {
     return getAllPages(`/courses/${courseId}/enrollments`, signal);
   },
 
-  enrollStudent(courseId: number, studentId: number): Promise<ApiResponse<Enrollment>> {
-    return apiClient.post<ApiResponse<Enrollment>>(`/courses/${courseId}/enrollments`, {
-      student_id: studentId,
-    });
+  enrollStudent(
+    courseId: number,
+    studentOrPayload: number | EnrollmentPayload,
+  ): Promise<ApiResponse<Enrollment>> {
+    const payload: EnrollmentPayload =
+      typeof studentOrPayload === 'number'
+        ? { student_id: studentOrPayload }
+        : studentOrPayload;
+    return apiClient.post<ApiResponse<Enrollment>>(`/courses/${courseId}/enrollments`, payload);
   },
 
   updateEnrollmentStatus(

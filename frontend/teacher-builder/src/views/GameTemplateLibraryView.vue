@@ -5,6 +5,7 @@ import { coursesApi } from '../api/courses';
 import AppLayout from '../components/AppLayout.vue';
 import CatalogSearch from '../components/CatalogSearch.vue';
 import FormField from '../components/FormField.vue';
+import TemplateMiniMapPreview from '../components/TemplateMiniMapPreview.vue';
 import {
   countTemplateStats,
   filterGameTemplates,
@@ -55,9 +56,9 @@ const filteredTemplates = computed(() =>
   ),
 );
 
-const selectedTemplateId = ref<string>(GAME_TEMPLATES[0]?.id ?? '');
+const selectedTemplateId = ref<string>('');
 const previewTemplate = computed<GameTemplate | null>(
-  () => getGameTemplateById(selectedTemplateId.value) ?? filteredTemplates.value[0] ?? null,
+  () => (selectedTemplateId.value ? getGameTemplateById(selectedTemplateId.value) ?? null : null),
 );
 
 const targetCourseId = ref<number | ''>('');
@@ -186,11 +187,13 @@ async function startOrRetryInstantiation(isRetry = false): Promise<void> {
           :key="tpl.id"
           class="template-card"
           :class="{ 'is-selected': previewTemplate?.id === tpl.id }"
+          @click="selectTemplate(tpl.id)"
         >
           <div class="template-card-head">
             <span class="template-badge">{{ TEMPLATE_DIFFICULTY_LABELS[tpl.difficulty] }}</span>
             <span class="meta-text">{{ tpl.estimatedMinutes }} phút</span>
           </div>
+          <TemplateMiniMapPreview :rooms="tpl.rooms" compact />
           <h3>{{ tpl.title }}</h3>
           <p class="meta-text">{{ tpl.description }}</p>
           <p class="template-stats">
@@ -227,6 +230,9 @@ async function startOrRetryInstantiation(isRetry = false): Promise<void> {
             <li v-for="(item, i) in previewTemplate.customizableParts" :key="i">{{ item }}</li>
           </ul>
           <p class="info-banner">{{ previewTemplate.teacherGuide }}</p>
+
+          <h3>Minh họa bố cục bản đồ</h3>
+          <TemplateMiniMapPreview :rooms="previewTemplate.rooms" />
 
           <h3>Cấu trúc phòng &amp; thử thách</h3>
           <ol class="room-preview-list">
@@ -331,8 +337,15 @@ async function startOrRetryInstantiation(isRetry = false): Promise<void> {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface-alt);
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
 }
-.template-card.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+.template-card:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.template-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--accent-soft);
+}
 .template-card-head { display: flex; justify-content: space-between; align-items: center; }
 .template-badge {
   display: inline-flex;

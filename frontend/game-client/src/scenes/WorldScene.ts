@@ -31,12 +31,26 @@ export class WorldScene extends Phaser.Scene {
       this.scene.launch(SCENE_KEYS.HUD);
     }
 
-    this.renderActiveRoom();
+    try {
+      this.renderActiveRoom();
+    } catch (err) {
+      console.error('Failed to render initial room in WorldScene:', err);
+      runtimeState.setError('Unable to render game room. Returning to game list.');
+      this.game.events.emit('exit-to-launcher');
+      return;
+    }
 
     this.unsubscribeState = runtimeState.subscribe((state) => {
       const activeRoom = runtimeState.getCurrentRoomBundle();
       if (activeRoom && activeRoom.room.id !== this.currentRenderedRoomId) {
-        this.renderActiveRoom();
+        try {
+      this.renderActiveRoom();
+    } catch (err) {
+      console.error('Failed to render initial room in WorldScene:', err);
+      runtimeState.setError('Unable to render game room. Returning to game list.');
+      this.game.events.emit('exit-to-launcher');
+      return;
+    }
       }
       if (state.isPaused) {
         this.player?.stop();

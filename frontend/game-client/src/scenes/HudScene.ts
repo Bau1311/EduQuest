@@ -1,6 +1,4 @@
 import Phaser from 'phaser';
-import { ApiClientError, isAbortError } from '../api/client';
-import { gameplaySessionService } from '../services/gameplaySessionService';
 import { runtimeState, type RuntimeUiState } from '../services/runtimeState';
 import { SCENE_KEYS } from './BootScene';
 
@@ -11,6 +9,7 @@ export class HudScene extends Phaser.Scene {
   private statusBannerText: Phaser.GameObjects.Text | null = null;
   private promptText: Phaser.GameObjects.Text | null = null;
   private unsubscribe: (() => void) | null = null;
+  private timerEvent: Phaser.Time.TimerEvent | null = null;
   private pendingActionController: AbortController | null = null;
   private actionSeq = 0;
 
@@ -103,51 +102,22 @@ export class HudScene extends Phaser.Scene {
       runtimeState.setPaused(!current);
     });
 
-    const prevRoomBtn = this.add
-      .text(16, 504, '< Prev Room', {
-        fontSize: '13px',
-        color: '#93c5fd',
-        backgroundColor: '#0f172acc',
-        padding: { x: 6, y: 4 },
-      })
-      .setInteractive({ useHandCursor: true });
-
-    prevRoomBtn.on('pointerdown', () => {
-      void this.switchRoom(-1);
-    });
-
-    const nextRoomBtn = this.add
-      .text(118, 504, 'Next Room >', {
-        fontSize: '13px',
-        color: '#93c5fd',
-        backgroundColor: '#0f172acc',
-        padding: { x: 6, y: 4 },
-      })
-      .setInteractive({ useHandCursor: true });
-
-    nextRoomBtn.on('pointerdown', () => {
-      void this.switchRoom(1);
-    });
-
-    const finishBtn = this.add
-      .text(850, 504, '[ Finish ]', {
-        fontSize: '13px',
-        color: '#86efac',
-        backgroundColor: '#0f172acc',
-        padding: { x: 8, y: 4 },
-      })
-      .setInteractive({ useHandCursor: true });
-
-    finishBtn.on('pointerdown', () => {
-      void this.finishGame();
-    });
-
     this.unsubscribe = runtimeState.subscribe((state) => {
       this.syncHud(state);
     });
 
+    this.timerEvent = this.time.addEvent({
+      delay: 1000,
+      loop: true,
+      callback: () => {
+        this.syncHud(runtimeState.getState());
+      },
+    });
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.cancelPendingAction();
+      this.timerEvent?.remove(false);
+      this.timerEvent = null;
       runtimeState.setActionStatus(null);
       this.unsubscribe?.();
       this.unsubscribe = null;
@@ -159,108 +129,6 @@ export class HudScene extends Phaser.Scene {
     if (this.pendingActionController) {
       this.pendingActionController.abort();
       this.pendingActionController = null;
-    }
-  }
-
-  private async switchRoom(delta: number): Promise<void> {
-    const state = runtimeState.getState();
-    const targetIdx = state.currentRoomIndex + delta;
-    const targetBundle = state.bundle?.rooms[targetIdx];
-    if (!targetBundle) {
-      return;
-    }
-
-    if (!state.session) {
-      runtimeState.setRoomIndex(targetIdx);
-      return;
-    }
-
-    this.cancelPendingAction();
-    const seq = ++this.actionSeq;
-    const controller = new AbortController();
-    this.pendingActionController = controller;
-    const sessionId = state.session.id;
-
-    runtimeState.setActionStatus(`Entering ${targetBundle.room.name}...`);
-    try {
-      const updated = await gameplaySessionService.enterRoom(
-        sessionId,
-        targetBundle.room.id,
-        { signal: controller.signal },
-      );
-      if (
-        seq !== this.actionSeq ||
-        controller.signal.aborted ||
-        runtimeState.getState().session?.id !== sessionId
-      ) {
-        return;
-      }
-      this.pendingActionController = null;
-      runtimeState.setActionStatus(null);
-      runtimeState.setSession(updated);
-      runtimeState.setRoomIndex(targetIdx);
-    } catch (err) {
-      if (seq !== this.actionSeq || controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      this.pendingActionController = null;
-      runtimeState.setActionStatus(null);
-      runtimeState.openObjectNotice({
-        title: 'Room Locked',
-        message: err instanceof ApiClientError ? err.message : 'Cannot enter this room yet.',
-      });
-    }
-  }
-
-  private async finishGame(): Promise<void> {
-    const session = runtimeState.getState().session;
-    if (!session) {
-      return;
-    }
-
-    this.cancelPendingAction();
-    const seq = ++this.actionSeq;
-    const controller = new AbortController();
-    this.pendingActionController = controller;
-    const sessionId = session.id;
-
-    runtimeState.setActionStatus('Finalizing escape room session...');
-    try {
-      const completed = await gameplaySessionService.completeSession(sessionId, {
-        signal: controller.signal,
-      });
-      if (
-        seq !== this.actionSeq ||
-        controller.signal.aborted ||
-        runtimeState.getState().session?.id !== sessionId
-      ) {
-        return;
-      }
-      runtimeState.setSession(completed);
-
-      const results = await gameplaySessionService.getResults(sessionId, {
-        signal: controller.signal,
-      });
-      if (
-        seq !== this.actionSeq ||
-        controller.signal.aborted ||
-        runtimeState.getState().session?.id !== sessionId
-      ) {
-        return;
-      }
-      this.pendingActionController = null;
-      runtimeState.setActionStatus(null);
-      runtimeState.setCompletionResults(results);
-    } catch (err) {
-      if (seq !== this.actionSeq || controller.signal.aborted || isAbortError(err)) {
-        return;
-      }
-      this.pendingActionController = null;
-      runtimeState.setActionStatus(null);
-      runtimeState.openObjectNotice({
-        title: 'Cannot Complete Game',
-        message: err instanceof ApiClientError ? err.message : 'Complete all required challenges first.',
-      });
     }
   }
 
@@ -284,8 +152,9 @@ export class HudScene extends Phaser.Scene {
     const allActiveChallenges =
       state.bundle?.rooms.flatMap((r) => r.challenges.filter((c) => c.status === 'active')) ?? [];
     const solvedCount = allActiveChallenges.filter((c) => completedIds.has(c.id)).length;
+    const elapsedText = this.formatElapsed(state.session?.started_at ?? null, state.session?.completed_at ?? null);
     this.statsText?.setText(
-      `Score: ${score} | XP: ${xp} | Challenges: ${solvedCount}/${allActiveChallenges.length}`,
+      `Score: ${score} | XP: ${xp} | Challenges: ${solvedCount}/${allActiveChallenges.length} | Time: ${elapsedText}`,
     );
 
     if (state.actionStatusMessage) {
@@ -299,5 +168,16 @@ export class HudScene extends Phaser.Scene {
     } else {
       this.promptText?.setVisible(false);
     }
+  }
+
+  private formatElapsed(startedAt: string | null, completedAt: string | null): string {
+    if (!startedAt) return '00:00';
+    const startMs = Date.parse(startedAt);
+    if (!Number.isFinite(startMs)) return '00:00';
+    const endMs = completedAt ? Date.parse(completedAt) : Date.now();
+    const totalSec = Math.max(0, Math.floor(((Number.isFinite(endMs) ? endMs : Date.now()) - startMs) / 1000));
+    const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const secs = String(Math.floor(totalSec % 60)).padStart(2, '0');
+    return `${mins}:${secs}`;
   }
 }

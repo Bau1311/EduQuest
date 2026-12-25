@@ -55,16 +55,17 @@ export async function triggerObjectInteraction(
     return;
   }
 
+  const state = runtimeState.getState();
+  const completedIds = new Set(state.session?.completed_challenge_ids ?? []);
   const linkedChallenge = challenges.find(
     (c) => c.game_object_id === obj.id && c.status === 'active',
   );
 
-  if (linkedChallenge) {
+  if (linkedChallenge && !(obj.type === 'door' && completedIds.has(linkedChallenge.id))) {
     runtimeState.openChallenge(linkedChallenge);
     return;
   }
 
-  const state = runtimeState.getState();
   const session = state.session;
   if (session && (obj.type === 'key' || obj.config?.collectible === true || obj.type === 'door')) {
     const activeSessionId = session.id;
@@ -93,11 +94,56 @@ export async function triggerObjectInteraction(
       activeInteractionController = null;
       runtimeState.setActionStatus(null);
       runtimeState.setSession(res.session);
+
+      let message = res.collectedItemName
+        ? `Collected ${res.collectedItemName} (saved to session inventory).`
+        : `Interacted with ${obj.name}.`;
+
+      if (obj.type === 'door' && !res.collectedItemName) {
+        const updatedState = runtimeState.getState();
+        const totalRooms = updatedState.bundle?.rooms.length ?? 0;
+        const doorAction = typeof obj.config?.door_action === 'string' ? obj.config.door_action : null;
+        const lowerName = obj.name.toLowerCase();
+        const isPrevDoor =
+          doorAction === 'prev_room' || lowerName.includes('quay lại') || lowerName.includes('trở lại');
+        const isLastRoom = totalRooms > 0 && updatedState.currentRoomIndex >= totalRooms - 1;
+
+        if (isPrevDoor && updatedState.currentRoomIndex > 0) {
+          const prevBundle = updatedState.bundle?.rooms[updatedState.currentRoomIndex - 1];
+          if (prevBundle) {
+            const entered = await gameplaySessionService.enterRoom(activeSessionId, prevBundle.room.id, {
+              signal: controller.signal,
+            });
+            runtimeState.setSession(entered);
+            runtimeState.setRoomIndex(updatedState.currentRoomIndex - 1);
+            return;
+          }
+        } else if (doorAction === 'finish_game' || (isLastRoom && !isPrevDoor)) {
+          const completed = await gameplaySessionService.completeSession(activeSessionId, {
+            signal: controller.signal,
+          });
+          runtimeState.setSession(completed);
+          const results = await gameplaySessionService.getResults(activeSessionId, {
+            signal: controller.signal,
+          });
+          runtimeState.setCompletionResults(results);
+          return;
+        } else if (!isLastRoom && !isPrevDoor) {
+          const nextBundle = updatedState.bundle?.rooms[updatedState.currentRoomIndex + 1];
+          if (nextBundle) {
+            const entered = await gameplaySessionService.enterRoom(activeSessionId, nextBundle.room.id, {
+              signal: controller.signal,
+            });
+            runtimeState.setSession(entered);
+            runtimeState.setRoomIndex(updatedState.currentRoomIndex + 1);
+            return;
+          }
+        }
+      }
+
       runtimeState.openObjectNotice({
         title: obj.name,
-        message: res.collectedItemName
-          ? `Collected ${res.collectedItemName} (saved to session inventory).`
-          : `Interacted with ${obj.name}.`,
+        message,
       });
     } catch (err) {
       if (activeInteractionController === controller) {

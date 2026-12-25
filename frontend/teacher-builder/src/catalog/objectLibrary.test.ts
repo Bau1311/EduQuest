@@ -52,8 +52,8 @@ describe('Phase 3: Object Library Presets', () => {
 
   it('filters presets by search query, type, and category with empty state support', () => {
     expect(filterObjectPresets(OBJECT_LIBRARY_PRESETS, 'kho báu').map((p) => p.id)).toEqual(['chest-treasure']);
-    expect(filterObjectPresets(OBJECT_LIBRARY_PRESETS, '', 'key')).toHaveLength(2);
-    expect(filterObjectPresets(OBJECT_LIBRARY_PRESETS, '', '', 'decor')).toHaveLength(2);
+    expect(filterObjectPresets(OBJECT_LIBRARY_PRESETS, '', 'key')).toHaveLength(4);
+    expect(filterObjectPresets(OBJECT_LIBRARY_PRESETS, '', '', 'decor')).toHaveLength(4);
     expect(filterObjectPresets(OBJECT_LIBRARY_PRESETS, 'không tồn tại xyz')).toEqual([]);
   });
 });

@@ -17,12 +17,14 @@ export class PreloadScene extends Phaser.Scene {
   private gameId: number | null = null;
   private loadController: AbortController | null = null;
   private loadSeq = 0;
+  private isShuttingDown = false;
 
   constructor() {
     super({ key: SCENE_KEYS.PRELOAD });
   }
 
   init(data?: { gameId?: number }): void {
+    this.isShuttingDown = false;
     this.gameId = data?.gameId ?? (this.game.registry.get('gameId') as number | null) ?? null;
   }
 
@@ -73,12 +75,18 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   create(): void {
-    generatePlaceholderTextures(this);
+    try {
+      generatePlaceholderTextures(this);
+    } catch {
+      // Continue with fallback textures if procedural sheet generation fails
+    }
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.isShuttingDown = true;
       this.cancelPendingLoad();
     });
     this.events.once(Phaser.Scenes.Events.DESTROY, () => {
+      this.isShuttingDown = true;
       this.cancelPendingLoad();
     });
 
@@ -116,33 +124,44 @@ export class PreloadScene extends Phaser.Scene {
     this.retryButton?.setVisible(false);
     this.backButton?.setVisible(false);
 
+    const timeoutId = globalThis.setTimeout(() => {
+      controller.abort();
+      if (seq === this.loadSeq && this.scene.isActive(SCENE_KEYS.PRELOAD)) {
+        this.loadController = null;
+        this.showErrorState('Loading timed out. Please retry.', true);
+      }
+    }, 15_000);
+
     try {
-      const [bundle, session] = await Promise.all([
-        gameDataService.loadGameBundle(gameId, { signal: controller.signal }),
-        gameplaySessionService.startOrResume(gameId, { signal: controller.signal }),
+      const [session, bundle] = await Promise.all([
+        gameplaySessionService.startOrResume(gameId, {
+          signal: controller.signal,
+        }),
+        gameDataService.loadGameBundle(gameId, {
+          signal: controller.signal,
+        }),
       ]);
-      if (
-        seq !== this.loadSeq ||
-        controller.signal.aborted ||
-        !this.scene.isActive(SCENE_KEYS.PRELOAD)
-      ) {
+      globalThis.clearTimeout(timeoutId);
+      if (this.isShuttingDown || seq !== this.loadSeq || controller.signal.aborted) {
         return;
       }
 
       this.loadController = null;
+      this.statusText?.setText('Entering game world...');
       runtimeState.setBundle(bundle, session);
       this.scene.start(SCENE_KEYS.WORLD);
     } catch (err) {
-      if (
-        seq !== this.loadSeq ||
-        controller.signal.aborted ||
-        isAbortError(err) ||
-        !this.scene.isActive(SCENE_KEYS.PRELOAD)
-      ) {
+      globalThis.clearTimeout(timeoutId);
+      if (this.isShuttingDown || seq !== this.loadSeq) {
         return;
       }
 
       this.loadController = null;
+      if (controller.signal.aborted || isAbortError(err)) {
+        this.showErrorState('Loading was interrupted. Please retry.', true);
+        return;
+      }
+
       const message =
         err instanceof ApiClientError ? err.message : 'Unable to load game data from server.';
       this.showErrorState(message, true);

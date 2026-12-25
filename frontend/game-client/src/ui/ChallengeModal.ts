@@ -11,6 +11,7 @@ export class ChallengeModal {
   private unsubscribe: (() => void) | null = null;
   private activeChallengeId: number | null = null;
   private activeSubmitController: AbortController | null = null;
+  private autoCloseTimer: ReturnType<typeof setTimeout> | null = null;
   private submitSeq = 0;
 
   constructor(
@@ -37,6 +38,10 @@ export class ChallengeModal {
 
   private cancelPendingSubmission(): void {
     this.submitSeq += 1;
+    if (this.autoCloseTimer !== null) {
+      globalThis.clearTimeout(this.autoCloseTimer);
+      this.autoCloseTimer = null;
+    }
     if (this.activeSubmitController) {
       this.activeSubmitController.abort();
       this.activeSubmitController = null;
@@ -100,6 +105,17 @@ export class ChallengeModal {
     submitBtn.style.cssText =
       'padding:0.45rem 0.9rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
 
+    const alreadyCompleted =
+      runtimeState.getState().session?.completed_challenge_ids.includes(challenge.id) ?? false;
+    if (alreadyCompleted) {
+      feedback.textContent = 'Challenge already completed.';
+      feedback.style.color = '#86efac';
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Completed';
+      submitBtn.style.opacity = '0.6';
+      submitBtn.style.cursor = 'default';
+    }
+
     actions.appendChild(cancelBtn);
     actions.appendChild(submitBtn);
     form.appendChild(actions);
@@ -138,6 +154,18 @@ export class ChallengeModal {
         feedback.textContent = result.message;
         feedback.style.color =
           result.status === 'accepted' ? '#86efac' : '#fca5a5';
+        if (result.status === 'accepted') {
+          submitBtn.disabled = true;
+          submitBtn.textContent = 'Completed';
+          submitBtn.style.opacity = '0.6';
+          submitBtn.style.cursor = 'default';
+          this.autoCloseTimer = globalThis.setTimeout(() => {
+            this.autoCloseTimer = null;
+            if (this.activeChallengeId === submittedChallengeId) {
+              runtimeState.openChallenge(null);
+            }
+          }, 900);
+        }
       } catch {
         if (
           seq !== this.submitSeq ||
@@ -153,7 +181,7 @@ export class ChallengeModal {
         if (this.activeSubmitController === controller) {
           this.activeSubmitController = null;
         }
-        if (this.activeChallengeId === submittedChallengeId) {
+        if (this.activeChallengeId === submittedChallengeId && submitBtn.textContent !== 'Completed') {
           submitBtn.disabled = false;
         }
       }
@@ -196,26 +224,95 @@ export class ChallengeModal {
     }
 
     if (challenge.type === 'sequence_order') {
-      const items = Array.isArray(challenge.public_config.items)
+      const initialItems = Array.isArray(challenge.public_config.items)
         ? challenge.public_config.items.map(String)
         : [];
+      const ordered = [...initialItems];
+
       const hint = document.createElement('p');
-      hint.style.cssText = 'font-size:0.85rem;color:#cbd5e1;';
-      hint.textContent = items.length > 0 ? `Items: ${items.join(', ')}` : 'Enter ordered sequence.';
+      hint.style.cssText = 'font-size:0.85rem;color:#cbd5e1;margin-bottom:0.5rem;';
+      hint.textContent =
+        ordered.length > 0
+          ? 'Drag items or use ↑ / ↓ buttons to arrange in the correct order:'
+          : 'No items configured.';
       form.appendChild(hint);
 
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.placeholder = 'Comma-separated order (e.g. A, B, C)';
-      input.setAttribute('data-testid', 'challenge-input');
-      input.style.cssText = 'width:100%;padding:0.5rem;box-sizing:border-box;margin:0.5rem 0;';
-      form.appendChild(input);
+      const list = document.createElement('div');
+      list.setAttribute('data-testid', 'challenge-input');
+      list.style.cssText = 'display:flex;flex-direction:column;gap:0.4rem;margin:0.5rem 0;';
 
-      return () =>
-        input.value
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
+      let dragIndex: number | null = null;
+
+      const renderList = (): void => {
+        list.innerHTML = '';
+        ordered.forEach((item, idx) => {
+          const row = document.createElement('div');
+          row.draggable = true;
+          row.style.cssText =
+            'display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.45rem 0.65rem;background:#0f172a;border:1px solid #334155;border-radius:6px;cursor:grab;';
+
+          row.addEventListener('dragstart', () => {
+            dragIndex = idx;
+          });
+          row.addEventListener('dragover', (e) => {
+            e.preventDefault();
+          });
+          row.addEventListener('drop', (e) => {
+            e.preventDefault();
+            if (dragIndex === null || dragIndex === idx) return;
+            const [moved] = ordered.splice(dragIndex, 1);
+            if (moved !== undefined) {
+              ordered.splice(idx, 0, moved);
+            }
+            dragIndex = null;
+            renderList();
+          });
+
+          const label = document.createElement('span');
+          label.style.cssText = 'font-size:0.9rem;color:#f8fafc;flex:1;';
+          label.textContent = `${idx + 1}. ${item}`;
+
+          const btns = document.createElement('div');
+          btns.style.cssText = 'display:flex;gap:0.25rem;';
+
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.textContent = '↑';
+          upBtn.disabled = idx === 0;
+          upBtn.style.cssText =
+            'padding:0.2rem 0.45rem;background:#334155;color:#f8fafc;border:none;border-radius:4px;cursor:pointer;';
+          upBtn.addEventListener('click', () => {
+            if (idx === 0) return;
+            const [moved] = ordered.splice(idx, 1);
+            if (moved !== undefined) ordered.splice(idx - 1, 0, moved);
+            renderList();
+          });
+
+          const downBtn = document.createElement('button');
+          downBtn.type = 'button';
+          downBtn.textContent = '↓';
+          downBtn.disabled = idx === ordered.length - 1;
+          downBtn.style.cssText =
+            'padding:0.2rem 0.45rem;background:#334155;color:#f8fafc;border:none;border-radius:4px;cursor:pointer;';
+          downBtn.addEventListener('click', () => {
+            if (idx >= ordered.length - 1) return;
+            const [moved] = ordered.splice(idx, 1);
+            if (moved !== undefined) ordered.splice(idx + 1, 0, moved);
+            renderList();
+          });
+
+          btns.appendChild(upBtn);
+          btns.appendChild(downBtn);
+          row.appendChild(label);
+          row.appendChild(btns);
+          list.appendChild(row);
+        });
+      };
+
+      renderList();
+      form.appendChild(list);
+
+      return () => [...ordered];
     }
 
     if (challenge.type === 'item_interaction') {

@@ -193,7 +193,7 @@ it('uses every room page for reorder, serializes writes, and reloads after a con
   let firstPageReads = 0;
   handle((path, init) => {
     if (path === '/games/7') return Response.json({ data: game(7) });
-    if (path.includes('/challenges')) return page([], 1, 1, 0);
+    if (path.startsWith('/courses') || path.includes('/challenges') || path.includes('/results')) return page([], 1, 1, 0);
     if (path.endsWith('/reorder')) {
       payloads.push(JSON.parse(String(init.body)));
       return conflict.promise;

@@ -173,20 +173,22 @@ function handleEnrollStudent(): void {
   enrollMessage.value = null;
   enrollFields.value = {};
   const idText = String(newStudentId.value).trim();
+  const isEmail = idText.includes('@');
   const studentId = Number(idText);
-  if (!/^\d+$/.test(idText) || !Number.isSafeInteger(studentId) || studentId <= 0) {
-    enrollFields.value = { student_id: ['Vui lòng nhập mã học sinh là số nguyên dương.'] };
+  if (!isEmail && (!/^\d+$/.test(idText) || !Number.isSafeInteger(studentId) || studentId <= 0)) {
+    enrollFields.value = { student_id: ['Vui lòng nhập email sinh viên hoặc mã số nguyên dương.'] };
     return;
   }
 
-  void mutate('enroll', ({ identity }) => coursesApi.enrollStudent(identity, studentId), ({ data: added }, snapshot) => {
+  const enrollPayload = isEmail ? { student_email: idText } : studentId;
+  void mutate('enroll', ({ identity }) => coursesApi.enrollStudent(identity, enrollPayload), ({ data: added }, snapshot) => {
     const items = snapshot.enrollments.filter((item) => item.id !== added.id);
     data.value = { ...snapshot, enrollments: [added, ...items] };
     newStudentId.value = '';
     studentQuery.value = '';
     studentStatus.value = 'all';
     studentPage.value = 1;
-    enrollMessage.value = `Đã thêm học sinh #${added.student_id} vào khóa học.`;
+    enrollMessage.value = `Đã thêm học sinh ${added.student_name ?? `#${added.student_id}`} vào khóa học.`;
   }, (error) => {
     enrollError.value = requestMessage(error, vi.course.unableToEnroll);
     enrollFields.value = validationErrors(error);
@@ -394,7 +396,11 @@ function handleCreateGame(): void {
             </thead>
             <tbody>
               <tr v-for="item in studentList.visible.value" :key="item.id">
-                <td>#{{ item.student_id }}</td>
+                <td>
+                  <strong>#{{ item.student_id }}</strong>
+                  <template v-if="item.student_name"> — {{ item.student_name }}</template>
+                  <div v-if="item.student_email" class="meta-text">{{ item.student_email }}</div>
+                </td>
                 <td><StatusBadge :status="item.status" /></td>
                 <td>
                   <select :value="item.status" aria-label="Trạng thái học sinh" :aria-describedby="statusError?.id === item.id ? `enrollment-error-${item.id}` : undefined"

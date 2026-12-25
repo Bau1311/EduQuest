@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import {
   filterObjectPresets,
+  loadCustomObjectPresets,
   OBJECT_LIBRARY_CATEGORY_LABELS,
   OBJECT_LIBRARY_PRESETS,
+  removeCustomObjectPreset,
+  saveCustomObjectPreset,
   type ObjectLibraryCategory,
   type ObjectPreset,
 } from '../catalog/objectLibrary';
@@ -24,11 +27,57 @@ const emit = defineEmits<{
 const search = ref('');
 const typeFilter = ref<GameObjectType | ''>('');
 const categoryFilter = ref<ObjectLibraryCategory | ''>('');
+const customPresets = ref<ObjectPreset[]>(loadCustomObjectPresets());
+const allPresets = computed(() => [...customPresets.value, ...OBJECT_LIBRARY_PRESETS]);
 const selectedPresetId = ref<string>(OBJECT_LIBRARY_PRESETS[0]?.id ?? '');
+const showCreateForm = ref(false);
+const customForm = reactive({
+  name: '',
+  type: 'prop' as GameObjectType,
+  category: 'decor' as ObjectLibraryCategory,
+  description: '',
+  itemKey: '',
+  solid: true,
+  collectible: false,
+});
 
 const filtered = computed(() =>
-  filterObjectPresets(OBJECT_LIBRARY_PRESETS, search.value, typeFilter.value, categoryFilter.value),
+  filterObjectPresets(allPresets.value, search.value, typeFilter.value, categoryFilter.value),
 );
+
+function handleCreateCustomPreset(): void {
+  const name = customForm.name.trim();
+  if (!name) return;
+  const config: Record<string, unknown> = {};
+  if (customForm.type === 'prop') {
+    config.solid = customForm.solid;
+  }
+  if (customForm.type === 'key' || customForm.collectible) {
+    config.collectible = true;
+    if (customForm.itemKey.trim()) {
+      config.item_key = customForm.itemKey.trim();
+    }
+  }
+  const created: ObjectPreset = {
+    id: `custom-${Date.now()}`,
+    name,
+    type: customForm.type,
+    category: customForm.category,
+    description: customForm.description.trim() || `Vật phẩm tùy chỉnh (${OBJECT_TYPE_LABELS[customForm.type]}).`,
+    challengeHint: 'Vật phẩm do giáo viên tự tạo trong thư viện.',
+    defaultConfig: Object.keys(config).length > 0 ? config : null,
+  };
+  customPresets.value = saveCustomObjectPreset(created);
+  selectedPresetId.value = created.id;
+  customForm.name = '';
+  customForm.description = '';
+  customForm.itemKey = '';
+  showCreateForm.value = false;
+}
+
+function handleDeleteCustomPreset(id: string): void {
+  customPresets.value = removeCustomObjectPreset(id);
+}
 
 const selectedPreset = computed(
   () => filtered.value.find((p) => p.id === selectedPresetId.value) ?? filtered.value[0] ?? null,
@@ -53,8 +102,62 @@ function handleDragStart(preset: ObjectPreset, event: DragEvent): void {
         <h2>Thư viện vật thể</h2>
         <p class="meta-text">Kéo vật thể vào phòng hoặc bấm “Thêm” để đặt nhanh.</p>
       </div>
-      <span class="library-count">{{ filtered.length }} mẫu</span>
+      <div class="header-actions">
+        <span class="library-count">{{ filtered.length }} mẫu</span>
+        <button
+          v-if="!disabled"
+          type="button"
+          class="btn-secondary"
+          data-testid="toggle-custom-preset-btn"
+          @click="showCreateForm = !showCreateForm"
+        >
+          {{ showCreateForm ? 'Đóng' : '+ Tạo vật phẩm' }}
+        </button>
+      </div>
     </header>
+
+    <form
+      v-if="showCreateForm && !disabled"
+      class="custom-preset-form"
+      data-testid="custom-preset-form"
+      @submit.prevent="handleCreateCustomPreset"
+    >
+      <input
+        v-model="customForm.name"
+        type="text"
+        placeholder="Tên vật phẩm mới (VD: Chìa khóa Thư viện)…"
+        aria-label="Tên vật phẩm mới"
+        required
+      />
+      <div class="filter-row">
+        <select v-model="customForm.type" aria-label="Loại vật phẩm mới">
+          <option v-for="(label, key) in OBJECT_TYPE_LABELS" :key="key" :value="key">{{ label }}</option>
+        </select>
+        <select v-model="customForm.category" aria-label="Nhóm vật phẩm mới">
+          <option v-for="(label, key) in OBJECT_LIBRARY_CATEGORY_LABELS" :key="key" :value="key">{{ label }}</option>
+        </select>
+      </div>
+      <input
+        v-model="customForm.description"
+        type="text"
+        placeholder="Mô tả ngắn (tùy chọn)…"
+        aria-label="Mô tả vật phẩm mới"
+      />
+      <div class="filter-row">
+        <label class="inline-check">
+          <input v-model="customForm.collectible" type="checkbox" />
+          <span>Nhặt vào túi đồ</span>
+        </label>
+        <input
+          v-if="customForm.collectible || customForm.type === 'key'"
+          v-model="customForm.itemKey"
+          type="text"
+          placeholder="Mã item_key (VD: library_key)"
+          aria-label="Mã item_key"
+        />
+      </div>
+      <button type="submit" class="btn-primary">Lưu vào thư viện</button>
+    </form>
 
     <div class="library-filters">
       <CatalogSearch
@@ -103,15 +206,27 @@ function handleDragStart(preset: ObjectPreset, event: DragEvent): void {
             <p class="preset-desc">{{ preset.description }}</p>
           </div>
         </div>
-        <button
-          type="button"
-          class="btn-secondary preset-add-btn"
-          :disabled="disabled"
-          :aria-label="`Thêm nhanh ${preset.name}`"
-          @click.stop="emit('addPreset', preset)"
-        >
-          + Thêm
-        </button>
+        <div class="preset-actions">
+          <button
+            type="button"
+            class="btn-secondary preset-add-btn"
+            :disabled="disabled"
+            :aria-label="`Thêm nhanh ${preset.name}`"
+            @click.stop="emit('addPreset', preset)"
+          >
+            + Thêm
+          </button>
+          <button
+            v-if="preset.id.startsWith('custom-')"
+            type="button"
+            class="btn-secondary preset-add-btn"
+            :disabled="disabled"
+            :aria-label="`Xóa mẫu ${preset.name}`"
+            @click.stop="handleDeleteCustomPreset(preset.id)"
+          >
+            ×
+          </button>
+        </div>
       </li>
     </ul>
 
@@ -147,6 +262,18 @@ function handleDragStart(preset: ObjectPreset, event: DragEvent): void {
 }
 .library-filters { display: grid; gap: .45rem; margin-bottom: .65rem; }
 .filter-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.header-actions { display: flex; align-items: center; gap: .45rem; }
+.preset-actions { display: flex; gap: .3rem; align-items: center; }
+.custom-preset-form {
+  display: grid;
+  gap: .45rem;
+  padding: .65rem;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  margin-bottom: .75rem;
+  background: #f8fafc;
+}
+.inline-check { display: flex; align-items: center; gap: .35rem; font-size: .85rem; }
 .empty-library { display: flex; flex-direction: column; align-items: center; gap: .45rem; padding: .6rem 0; }
 
 .preset-grid {

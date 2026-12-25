@@ -210,7 +210,100 @@ export const OBJECT_LIBRARY_PRESETS: readonly ObjectPreset[] = [
     challengeHint: 'Dùng để tạo mê cung hoặc chia khu vực trong phòng.',
     defaultConfig: { solid: true },
   },
+  {
+    id: 'prop-bookshelf',
+    name: 'Giá sách cổ',
+    type: 'prop',
+    category: 'decor',
+    description: 'Giá sách lớn chắn lối đi, tạo cảm giác thư viện hoặc thư phòng.',
+    challengeHint: 'Đặt làm vách ngăn tự nhiên trong phòng.',
+    defaultConfig: { solid: true },
+  },
+  {
+    id: 'prop-lab-table',
+    name: 'Bàn thí nghiệm',
+    type: 'prop',
+    category: 'decor',
+    description: 'Bàn dụng cụ khoa học đặt ở trung tâm phòng thí nghiệm.',
+    challengeHint: 'Phù hợp trang trí phòng học hoặc phòng thí nghiệm.',
+    defaultConfig: { solid: true },
+  },
+  {
+    id: 'key-gold',
+    name: 'Chìa khóa Vàng',
+    type: 'key',
+    category: 'items',
+    description: 'Chìa khóa hiếm (gold_key) dùng để mở rương hoặc cửa đặc biệt.',
+    challengeHint: 'Gắn item_key: gold_key cho thử thách Tương tác vật phẩm.',
+    defaultConfig: { collectible: true, item_key: 'gold_key' },
+  },
+  {
+    id: 'key-card',
+    name: 'Thẻ từ truy cập',
+    type: 'key',
+    category: 'items',
+    description: 'Thẻ từ điện tử (access_card) dùng cho phòng thí nghiệm hoặc trạm không gian.',
+    challengeHint: 'Kết hợp với Máy quét hoặc Cửa khóa điện tử.',
+    defaultConfig: { collectible: true, item_key: 'access_card' },
+  },
+  {
+    id: 'note-map',
+    name: 'Bản đồ manh mối',
+    type: 'note',
+    category: 'clues',
+    description: 'Tờ bản đồ ghi chú vị trí vật phẩm ẩn trong phòng.',
+    challengeHint: 'Đặt ở đầu phòng để dẫn dắt học sinh.',
+    defaultConfig: { text: 'Manh mối: Hãy tìm vật phẩm ẩn gần khu vực trung tâm.' },
+  },
+  {
+    id: 'terminal-scanner',
+    name: 'Máy quét bảo mật',
+    type: 'terminal',
+    category: 'interactive',
+    description: 'Thiết bị kiểm tra mã xác thực hoặc thẻ từ truy cập.',
+    challengeHint: 'Gắn thử thách Mật mã hoặc Tương tác vật phẩm.',
+    defaultConfig: { passable: false },
+  },
 ];
+
+const CUSTOM_PRESETS_STORAGE_KEY = 'eduquest_custom_object_presets';
+
+export function loadCustomObjectPresets(): ObjectPreset[] {
+  if (typeof globalThis.localStorage === 'undefined') return [];
+  try {
+    const raw = globalThis.localStorage.getItem(CUSTOM_PRESETS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ObjectPreset[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomObjectPreset(preset: ObjectPreset): ObjectPreset[] {
+  const existing = loadCustomObjectPresets().filter((p) => p.id !== preset.id);
+  const next = [preset, ...existing];
+  if (typeof globalThis.localStorage !== 'undefined') {
+    try {
+      globalThis.localStorage.setItem(CUSTOM_PRESETS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return next;
+}
+
+export function removeCustomObjectPreset(id: string): ObjectPreset[] {
+  const next = loadCustomObjectPresets().filter((p) => p.id !== id);
+  if (typeof globalThis.localStorage !== 'undefined') {
+    try {
+      globalThis.localStorage.setItem(CUSTOM_PRESETS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  return next;
+}
 
 export function getObjectPresetById(id: string): ObjectPreset | undefined {
   return OBJECT_LIBRARY_PRESETS.find((preset) => preset.id === id);

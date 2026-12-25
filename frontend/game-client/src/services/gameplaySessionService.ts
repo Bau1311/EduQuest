@@ -19,6 +19,11 @@ function assertValidSession(session: unknown): GameSessionData {
 }
 
 export const gameplaySessionService = {
+  async listMySessions(options: RequestOptions = {}): Promise<GameSessionData[]> {
+    const res = await apiClient.get<ApiResponse<GameSessionData[]>>('/sessions', options);
+    return Array.isArray(res?.data) ? res.data : [];
+  },
+
   async startOrResume(gameId: number, options?: RequestOptions): Promise<GameSessionData> {
     const res = await apiClient.post<ApiResponse<GameSessionData>>(
       `/games/${gameId}/sessions`,

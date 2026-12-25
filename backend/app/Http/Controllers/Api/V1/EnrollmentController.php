@@ -11,6 +11,7 @@ use App\Http\Requests\Course\UpdateEnrollmentRequest;
 use App\Http\Resources\EnrollmentResource;
 use App\Models\Course;
 use App\Models\Enrollment;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -21,7 +22,10 @@ class EnrollmentController extends Controller
     {
         Gate::authorize('manageEnrollments', $course);
 
-        $paginator = $course->enrollments()->orderByDesc('id')->paginate(15);
+        $paginator = $course->enrollments()
+            ->with('student:id,name,email')
+            ->orderByDesc('id')
+            ->paginate(15);
 
         return response()->json([
             'data' => EnrollmentResource::collection($paginator->items())->resolve(),
@@ -47,7 +51,10 @@ class EnrollmentController extends Controller
             ], 409);
         }
 
-        $studentId = (int) $request->validated('student_id');
+        $validated = $request->validated();
+        $studentId = isset($validated['student_id'])
+            ? (int) $validated['student_id']
+            : (int) User::query()->where('email', (string) $validated['student_email'])->value('id');
 
         $exists = Enrollment::query()
             ->where('course_id', $course->id)
@@ -75,7 +82,7 @@ class EnrollmentController extends Controller
         });
 
         return response()->json([
-            'data' => (new EnrollmentResource($enrollment))->resolve(),
+            'data' => (new EnrollmentResource($enrollment->load('student:id,name,email')))->resolve(),
         ], 201);
     }
 

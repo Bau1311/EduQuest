@@ -125,6 +125,7 @@ describe('Phase 4: GameTemplateLibraryView', () => {
     const wrapper = mount(GameTemplateLibraryView, { global: { plugins: [router] } });
     await flushPromises();
 
+    await wrapper.get('.template-card').trigger('click');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
 
