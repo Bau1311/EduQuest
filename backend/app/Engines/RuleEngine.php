@@ -49,7 +49,56 @@ class RuleEngine
             }
         }
 
+        $requiredItemKey = $requires['required_item_key'] ?? null;
+        if (is_string($requiredItemKey) && $requiredItemKey !== '') {
+            $hasItemByKey = SessionInventoryItem::query()
+                ->where('game_session_id', $session->id)
+                ->where('item_key', $requiredItemKey)
+                ->where('is_consumed', false)
+                ->exists();
+
+            if (! $hasItemByKey) {
+                return ['allowed' => false, 'reason' => 'Required inventory item is missing.'];
+            }
+        }
+
         return ['allowed' => true, 'reason' => null];
+    }
+
+    /**
+     * Validate whether a specific inventory item can unlock the target object.
+     *
+     * @return array{allowed: bool, reason: string|null}
+     */
+    public function evaluateObjectUnlockWithItem(
+        GameSession $session,
+        GameObject $object,
+        SessionInventoryItem $item,
+    ): array {
+        $requires = $object->config['unlock_requires'] ?? null;
+        if (! is_array($requires)) {
+            return ['allowed' => false, 'reason' => 'This object cannot be unlocked with an item.'];
+        }
+
+        $requiredObjectId = $requires['required_item_object_id'] ?? null;
+        $requiredItemKey = $requires['required_item_key'] ?? null;
+
+        $hasObjectRequirement = is_numeric($requiredObjectId);
+        $hasKeyRequirement = is_string($requiredItemKey) && $requiredItemKey !== '';
+
+        if (! $hasObjectRequirement && ! $hasKeyRequirement) {
+            return ['allowed' => false, 'reason' => 'This object does not accept inventory items.'];
+        }
+
+        if ($hasObjectRequirement && $item->game_object_id !== (int) $requiredObjectId) {
+            return ['allowed' => false, 'reason' => 'This item cannot be used on the target object.'];
+        }
+
+        if ($hasKeyRequirement && $item->item_key !== $requiredItemKey) {
+            return ['allowed' => false, 'reason' => 'This item cannot be used on the target object.'];
+        }
+
+        return $this->evaluateObjectUnlock($session, $object);
     }
 
     /**

@@ -1,0 +1,1970 @@
+diff --git a/backend/app/Engines/ChallengeEngine.php b/backend/app/Engines/ChallengeEngine.php
+index f3ec756..909244a 100644
+--- a/backend/app/Engines/ChallengeEngine.php
++++ b/backend/app/Engines/ChallengeEngine.php
+@@ -10,12 +10,14 @@
+ use App\Engines\Evaluators\MultipleChoiceEvaluator;
+ use App\Engines\Evaluators\SequenceOrderEvaluator;
+ use App\Engines\Evaluators\TextAnswerEvaluator;
++use App\Enums\ChallengeStatus;
+ use App\Enums\ChallengeType;
+ use App\Enums\GameSessionStatus;
+ use App\Models\Challenge;
+ use App\Models\ChallengeAttempt;
+ use App\Models\ChallengeCompletion;
+ use App\Models\GameSession;
++use App\Models\SessionUnlock;
+ use Illuminate\Database\UniqueConstraintViolationException;
+ use Illuminate\Support\Facades\DB;
+ use InvalidArgumentException;
+@@ -25,17 +27,24 @@ class ChallengeEngine
+     public function __construct(
+         private readonly GameEngine $gameEngine,
+         private readonly ScoringEngine $scoringEngine,
++        private readonly ?RuleEngine $ruleEngine = null,
+     ) {}
+
+     /**
+      * @return array{
+-     *   attempt: ChallengeAttempt,
+-     *   is_correct: bool,
+-     *   is_completed: bool,
+-     *   newly_completed: bool,
+-     *   attempts_count: int,
+-     *   feedback: string,
+-     *   session: GameSession
++     *   ok?: bool,
++     *   status?: int,
++     *   code?: string,
++     *   message?: string,
++     *   attempt?: ChallengeAttempt,
++     *   is_correct?: bool,
++     *   is_completed?: bool,
++     *   newly_completed?: bool,
++     *   score_awarded?: int,
++     *   xp_awarded?: int,
++     *   attempts_count?: int,
++     *   feedback?: string,
++     *   session?: GameSession
+      * }
+      */
+     public function submit(
+@@ -43,8 +52,9 @@ public function submit(
+         Challenge $challenge,
+         mixed $submittedAnswer,
+         ?string $idempotencyKey = null,
++        bool $enforceRoomContext = false,
+     ): array {
+-        return DB::transaction(function () use ($session, $challenge, $submittedAnswer, $idempotencyKey): array {
++        return DB::transaction(function () use ($session, $challenge, $submittedAnswer, $idempotencyKey, $enforceRoomContext): array {
+             /** @var GameSession $lockedSession */
+             $lockedSession = GameSession::query()
+                 ->whereKey($session->id)
+@@ -53,9 +63,71 @@ public function submit(
+
+             $this->gameEngine->refreshExpiration($lockedSession);
+             if ($lockedSession->status !== GameSessionStatus::ACTIVE) {
++                if ($enforceRoomContext) {
++                    return [
++                        'ok' => false,
++                        'status' => 409,
++                        'code' => 'SESSION_NOT_ACTIVE',
++                        'message' => 'Cannot submit challenges to a non-active session.',
++                    ];
++                }
++
+                 throw new InvalidArgumentException('Session is not active.');
+             }
+
++            if ($enforceRoomContext) {
++                $challenge->loadMissing(['room', 'gameObject.room']);
++
++                if ($challenge->room === null || $challenge->room->game_id !== $lockedSession->game_id || $challenge->status !== ChallengeStatus::ACTIVE) {
++                    return [
++                        'ok' => false,
++                        'status' => 404,
++                        'code' => 'CHALLENGE_NOT_FOUND',
++                        'message' => 'Challenge not found in this game.',
++                    ];
++                }
++
++                if ($lockedSession->current_room_id === null || $challenge->room_id !== $lockedSession->current_room_id) {
++                    return [
++                        'ok' => false,
++                        'status' => 403,
++                        'code' => 'CHALLENGE_NOT_IN_CURRENT_ROOM',
++                        'message' => 'You can only submit challenges in your current room.',
++                    ];
++                }
++
++                if ($challenge->game_object_id !== null) {
++                    $linkedObject = $challenge->gameObject;
++                    if ($linkedObject === null || $linkedObject->room_id !== $challenge->room_id || $linkedObject->room?->game_id !== $lockedSession->game_id) {
++                        return [
++                            'ok' => false,
++                            'status' => 404,
++                            'code' => 'OBJECT_NOT_FOUND',
++                            'message' => 'Linked game object not found.',
++                        ];
++                    }
++
++                    $alreadyUnlocked = SessionUnlock::query()
++                        ->where('game_session_id', $lockedSession->id)
++                        ->where('unlock_type', 'object')
++                        ->where('target_id', $linkedObject->id)
++                        ->exists();
++
++                    if (! $alreadyUnlocked) {
++                        $ruleEngine = $this->ruleEngine ?? new RuleEngine;
++                        $unlockCheck = $ruleEngine->evaluateObjectUnlock($lockedSession, $linkedObject);
++                        if (! $unlockCheck['allowed']) {
++                            return [
++                                'ok' => false,
++                                'status' => 403,
++                                'code' => 'UNLOCK_REQUIREMENT_NOT_MET',
++                                'message' => $unlockCheck['reason'] ?? 'Required object is locked.',
++                            ];
++                        }
++                    }
++                }
++            }
++
+             if ($idempotencyKey !== null) {
+                 /** @var ChallengeAttempt|null $existingAttempt */
+                 $existingAttempt = ChallengeAttempt::query()
+diff --git a/backend/app/Engines/GameEngine.php b/backend/app/Engines/GameEngine.php
+index 4e1f9a3..4a8c2b2 100644
+--- a/backend/app/Engines/GameEngine.php
++++ b/backend/app/Engines/GameEngine.php
+@@ -8,6 +8,7 @@
+ use App\Models\Game;
+ use App\Models\GameSession;
+ use App\Models\User;
++use Illuminate\Database\UniqueConstraintViolationException;
+ use Illuminate\Support\Facades\DB;
+
+ class GameEngine
+@@ -45,7 +46,19 @@ public function startOrResume(User $user, Game $game): GameSession
+             $session->total_xp = 0;
+             $session->started_at = now();
+             $session->expires_at = now()->addMinutes(self::DEFAULT_SESSION_LIFETIME_MINUTES);
+-            $session->save();
++
++            try {
++                $session->save();
++            } catch (UniqueConstraintViolationException) {
++                /** @var GameSession $concurrentSession */
++                $concurrentSession = GameSession::query()
++                    ->where('user_id', $user->id)
++                    ->where('game_id', $game->id)
++                    ->where('status', GameSessionStatus::ACTIVE->value)
++                    ->firstOrFail();
++
++                return $concurrentSession->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
++            }
+
+             return $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+         });
+diff --git a/backend/app/Engines/InventoryEngine.php b/backend/app/Engines/InventoryEngine.php
+index 9f8ffb7..762e8b6 100644
+--- a/backend/app/Engines/InventoryEngine.php
++++ b/backend/app/Engines/InventoryEngine.php
+@@ -5,6 +5,7 @@
+ namespace App\Engines;
+
+ use App\Enums\GameObjectType;
++use App\Enums\GameSessionStatus;
+ use App\Models\GameObject;
+ use App\Models\GameSession;
+ use App\Models\SessionInventoryItem;
+@@ -14,6 +15,10 @@
+
+ class InventoryEngine
+ {
++    public function __construct(
++        private readonly GameEngine $gameEngine,
++        private readonly RuleEngine $ruleEngine,
++    ) {}
+     public function isCollectible(GameObject $object): bool
+     {
+         if ($object->type === GameObjectType::KEY) {
+@@ -66,7 +71,14 @@ public function collect(GameSession $session, GameObject $object): array
+     }
+
+     /**
+-     * @return array{item: SessionInventoryItem, unlocked_object: bool}
++     * @return array{
++     *   ok: bool,
++     *   status?: int,
++     *   code?: string,
++     *   message?: string,
++     *   item?: SessionInventoryItem,
++     *   unlocked_object?: bool
++     * }
+      */
+     public function useItem(
+         GameSession $session,
+@@ -74,24 +86,103 @@ public function useItem(
+         ?GameObject $targetObject = null,
+     ): array {
+         return DB::transaction(function () use ($session, $item, $targetObject): array {
+-            /** @var SessionInventoryItem $lockedItem */
++            /** @var GameSession $lockedSession */
++            $lockedSession = GameSession::query()
++                ->whereKey($session->id)
++                ->lockForUpdate()
++                ->firstOrFail();
++
++            $this->gameEngine->refreshExpiration($lockedSession);
++            if ($lockedSession->status !== GameSessionStatus::ACTIVE) {
++                return [
++                    'ok' => false,
++                    'status' => 409,
++                    'code' => 'SESSION_NOT_ACTIVE',
++                    'message' => 'Session is not active.',
++                ];
++            }
++
++            /** @var SessionInventoryItem|null $lockedItem */
+             $lockedItem = SessionInventoryItem::query()
+                 ->whereKey($item->id)
+                 ->lockForUpdate()
+-                ->firstOrFail();
++                ->first();
++
++            if ($lockedItem === null || $lockedItem->game_session_id !== $lockedSession->id) {
++                return [
++                    'ok' => false,
++                    'status' => 404,
++                    'code' => 'ITEM_NOT_FOUND',
++                    'message' => 'Inventory item does not belong to this session.',
++                ];
++            }
++
++            if ($lockedItem->is_consumed) {
++                return [
++                    'ok' => false,
++                    'status' => 409,
++                    'code' => 'ITEM_ALREADY_CONSUMED',
++                    'message' => 'This inventory item has already been consumed.',
++                ];
++            }
+
+             $unlockedObject = false;
+
+             if ($targetObject !== null) {
++                $targetObject->loadMissing('room');
++
++                if ($targetObject->room === null || $targetObject->room->game_id !== $lockedSession->game_id) {
++                    return [
++                        'ok' => false,
++                        'status' => 404,
++                        'code' => 'OBJECT_NOT_FOUND',
++                        'message' => 'Target object not found in this game.',
++                    ];
++                }
++
++                if ($lockedSession->current_room_id === null || $targetObject->room_id !== $lockedSession->current_room_id) {
++                    return [
++                        'ok' => false,
++                        'status' => 403,
++                        'code' => 'OBJECT_NOT_IN_CURRENT_ROOM',
++                        'message' => 'You can only use items on objects in your current room.',
++                    ];
++                }
++
++                $alreadyUnlocked = SessionUnlock::query()
++                    ->where('game_session_id', $lockedSession->id)
++                    ->where('unlock_type', 'object')
++                    ->where('target_id', $targetObject->id)
++                    ->exists();
++
++                if ($alreadyUnlocked) {
++                    return [
++                        'ok' => false,
++                        'status' => 409,
++                        'code' => 'OBJECT_ALREADY_UNLOCKED',
++                        'message' => 'Target object is already unlocked.',
++                    ];
++                }
++
++                $unlockCheck = $this->ruleEngine->evaluateObjectUnlockWithItem($lockedSession, $targetObject, $lockedItem);
++                if (! $unlockCheck['allowed']) {
++                    return [
++                        'ok' => false,
++                        'status' => 403,
++                        'code' => 'UNLOCK_REQUIREMENT_NOT_MET',
++                        'message' => $unlockCheck['reason'] ?? 'Cannot use this item on the target object.',
++                    ];
++                }
++
+                 $consume = (bool) ($targetObject->config['consumes_item'] ?? false);
+                 if ($consume) {
+                     $lockedItem->is_consumed = true;
+                     $lockedItem->save();
+                 }
+
+-                SessionUnlock::query()->firstOrCreate(
++                SessionUnlock::query()->createOrFirst(
+                     [
+-                        'game_session_id' => $session->id,
++                        'game_session_id' => $lockedSession->id,
+                         'unlock_type' => 'object',
+                         'target_id' => $targetObject->id,
+                     ],
+@@ -101,6 +192,7 @@ public function useItem(
+             }
+
+             return [
++                'ok' => true,
+                 'item' => $lockedItem,
+                 'unlocked_object' => $unlockedObject,
+             ];
+diff --git a/backend/app/Engines/RuleEngine.php b/backend/app/Engines/RuleEngine.php
+index 6981025..8f8b291 100644
+--- a/backend/app/Engines/RuleEngine.php
++++ b/backend/app/Engines/RuleEngine.php
+@@ -49,9 +49,58 @@ public function evaluateObjectUnlock(GameSession $session, GameObject $object):
+             }
+         }
+
++        $requiredItemKey = $requires['required_item_key'] ?? null;
++        if (is_string($requiredItemKey) && $requiredItemKey !== '') {
++            $hasItemByKey = SessionInventoryItem::query()
++                ->where('game_session_id', $session->id)
++                ->where('item_key', $requiredItemKey)
++                ->where('is_consumed', false)
++                ->exists();
++
++            if (! $hasItemByKey) {
++                return ['allowed' => false, 'reason' => 'Required inventory item is missing.'];
++            }
++        }
++
+         return ['allowed' => true, 'reason' => null];
+     }
+
++    /**
++     * Validate whether a specific inventory item can unlock the target object.
++     *
++     * @return array{allowed: bool, reason: string|null}
++     */
++    public function evaluateObjectUnlockWithItem(
++        GameSession $session,
++        GameObject $object,
++        SessionInventoryItem $item,
++    ): array {
++        $requires = $object->config['unlock_requires'] ?? null;
++        if (! is_array($requires)) {
++            return ['allowed' => false, 'reason' => 'This object cannot be unlocked with an item.'];
++        }
++
++        $requiredObjectId = $requires['required_item_object_id'] ?? null;
++        $requiredItemKey = $requires['required_item_key'] ?? null;
++
++        $hasObjectRequirement = is_numeric($requiredObjectId);
++        $hasKeyRequirement = is_string($requiredItemKey) && $requiredItemKey !== '';
++
++        if (! $hasObjectRequirement && ! $hasKeyRequirement) {
++            return ['allowed' => false, 'reason' => 'This object does not accept inventory items.'];
++        }
++
++        if ($hasObjectRequirement && $item->game_object_id !== (int) $requiredObjectId) {
++            return ['allowed' => false, 'reason' => 'This item cannot be used on the target object.'];
++        }
++
++        if ($hasKeyRequirement && $item->item_key !== $requiredItemKey) {
++            return ['allowed' => false, 'reason' => 'This item cannot be used on the target object.'];
++        }
++
++        return $this->evaluateObjectUnlock($session, $object);
++    }
++
+     /**
+      * @return array{allowed: bool, reason: string|null}
+      */
+diff --git a/backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php b/backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php
+index 7077eea..9a23e6f 100644
+--- a/backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php
++++ b/backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php
+@@ -5,9 +5,6 @@
+ namespace App\Http\Controllers\Api\V1;
+
+ use App\Engines\ChallengeEngine;
+-use App\Engines\GameEngine;
+-use App\Enums\ChallengeStatus;
+-use App\Enums\GameSessionStatus;
+ use App\Http\Controllers\Controller;
+ use App\Http\Requests\Gameplay\SubmitChallengeRequest;
+ use App\Http\Resources\GameSessionResource;
+@@ -19,7 +16,6 @@
+ class ChallengeSubmissionController extends Controller
+ {
+     public function __construct(
+-        private readonly GameEngine $gameEngine,
+         private readonly ChallengeEngine $challengeEngine,
+     ) {}
+
+@@ -30,27 +26,28 @@ public function store(
+     ): JsonResponse {
+         Gate::authorize('operate', $session);
+
+-        $this->gameEngine->refreshExpiration($session);
+-        if ($session->status !== GameSessionStatus::ACTIVE) {
+-            return response()->json([
+-                'error' => [
+-                    'code' => 'SESSION_NOT_ACTIVE',
+-                    'message' => 'Cannot submit challenges to a non-active session.',
+-                ],
+-            ], 409);
+-        }
+-
+-        if ($challenge->room?->game_id !== $session->game_id || $challenge->status !== ChallengeStatus::ACTIVE) {
+-            abort(404);
+-        }
+-
+         $result = $this->challengeEngine->submit(
+             $session,
+             $challenge,
+             $request->validated('answer'),
+             $request->validated('idempotency_key'),
++            enforceRoomContext: true,
+         );
+
++        if (($result['ok'] ?? true) === false) {
++            $status = $result['status'] ?? 409;
++            if ($status === 404) {
++                abort(404);
++            }
++
++            return response()->json([
++                'error' => [
++                    'code' => $result['code'] ?? 'CHALLENGE_SUBMISSION_FAILED',
++                    'message' => $result['message'] ?? 'Unable to submit challenge.',
++                ],
++            ], $status);
++        }
++
+         return response()->json([
+             'data' => [
+                 'challenge_id' => $challenge->id,
+diff --git a/backend/app/Http/Controllers/Api/V1/GameplayController.php b/backend/app/Http/Controllers/Api/V1/GameplayController.php
+index 9a9d7a9..65046ee 100644
+--- a/backend/app/Http/Controllers/Api/V1/GameplayController.php
++++ b/backend/app/Http/Controllers/Api/V1/GameplayController.php
+@@ -32,50 +32,90 @@ public function __construct(
+     public function interact(InteractRequest $request, GameSession $session): JsonResponse
+     {
+         Gate::authorize('operate', $session);
+-        $this->gameEngine->refreshExpiration($session);
+-
+-        if ($session->status !== GameSessionStatus::ACTIVE) {
+-            return $this->inactiveSessionError();
+-        }
+
+         /** @var GameObject $object */
+-        $object = GameObject::query()->findOrFail($request->validated('game_object_id'));
+-        if ($object->room?->game_id !== $session->game_id) {
++        $object = GameObject::query()->with('room')->findOrFail($request->validated('game_object_id'));
++        if ($object->room === null || $object->room->game_id !== $session->game_id) {
+             abort(404);
+         }
+
+-        $unlockCheck = $this->ruleEngine->evaluateObjectUnlock($session, $object);
+-        if (! $unlockCheck['allowed']) {
+-            return response()->json([
+-                'error' => [
++        $result = DB::transaction(function () use ($session, $object): array {
++            /** @var GameSession $lockedSession */
++            $lockedSession = GameSession::query()
++                ->whereKey($session->id)
++                ->lockForUpdate()
++                ->firstOrFail();
++
++            $this->gameEngine->refreshExpiration($lockedSession);
++
++            if ($lockedSession->status !== GameSessionStatus::ACTIVE) {
++                return [
++                    'ok' => false,
++                    'status' => 409,
++                    'code' => 'SESSION_NOT_ACTIVE',
++                    'message' => 'Session is not active.',
++                ];
++            }
++
++            if ($lockedSession->current_room_id === null || $object->room_id !== $lockedSession->current_room_id) {
++                return [
++                    'ok' => false,
++                    'status' => 403,
++                    'code' => 'OBJECT_NOT_IN_CURRENT_ROOM',
++                    'message' => 'You can only interact with objects in your current room.',
++                ];
++            }
++
++            $unlockCheck = $this->ruleEngine->evaluateObjectUnlock($lockedSession, $object);
++            if (! $unlockCheck['allowed']) {
++                return [
++                    'ok' => false,
++                    'status' => 403,
+                     'code' => 'UNLOCK_REQUIREMENT_NOT_MET',
+                     'message' => $unlockCheck['reason'] ?? 'Interaction is locked.',
+-                ],
+-            ], 403);
+-        }
++                ];
++            }
+
+-        $collected = null;
+-        if ($this->inventoryEngine->isCollectible($object)) {
+-            $result = $this->inventoryEngine->collect($session, $object);
+-            $collected = $result['item'];
+-        } else {
+-            SessionUnlock::query()->firstOrCreate(
+-                [
+-                    'game_session_id' => $session->id,
+-                    'unlock_type' => 'object',
+-                    'target_id' => $object->id,
++            $collected = null;
++            if ($this->inventoryEngine->isCollectible($object)) {
++                $collectResult = $this->inventoryEngine->collect($lockedSession, $object);
++                $collected = $collectResult['item'];
++            } else {
++                SessionUnlock::query()->createOrFirst(
++                    [
++                        'game_session_id' => $lockedSession->id,
++                        'unlock_type' => 'object',
++                        'target_id' => $object->id,
++                    ],
++                    ['unlocked_at' => now()],
++                );
++            }
++
++            return [
++                'ok' => true,
++                'collected' => $collected,
++                'session' => $lockedSession,
++            ];
++        });
++
++        if (! $result['ok']) {
++            return response()->json([
++                'error' => [
++                    'code' => $result['code'],
++                    'message' => $result['message'],
+                 ],
+-                ['unlocked_at' => now()],
+-            );
++            ], $result['status']);
+         }
+
+-        $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
++        /** @var GameSession $updatedSession */
++        $updatedSession = $result['session'];
++        $updatedSession->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+
+         return response()->json([
+             'data' => [
+                 'game_object_id' => $object->id,
+-                'collected_item' => $collected?->only(['id', 'game_object_id', 'item_key', 'name', 'quantity']),
+-                'session' => (new GameSessionResource($session))->resolve(),
++                'collected_item' => $result['collected']?->only(['id', 'game_object_id', 'item_key', 'name', 'quantity']),
++                'session' => (new GameSessionResource($updatedSession))->resolve(),
+             ],
+         ]);
+     }
+@@ -129,13 +169,36 @@ public function useItem(
+         $targetObject = null;
+         $targetObjectId = $request->validated('target_object_id');
+         if ($targetObjectId !== null) {
+-            $targetObject = GameObject::query()->findOrFail($targetObjectId);
+-            if ($targetObject->room?->game_id !== $session->game_id) {
++            $targetObject = GameObject::query()->with('room')->findOrFail($targetObjectId);
++            if ($targetObject->room === null || $targetObject->room->game_id !== $session->game_id) {
+                 abort(404);
+             }
++
++            if ($session->current_room_id === null || $targetObject->room_id !== $session->current_room_id) {
++                return response()->json([
++                    'error' => [
++                        'code' => 'OBJECT_NOT_IN_CURRENT_ROOM',
++                        'message' => 'You can only use items on objects in your current room.',
++                    ],
++                ], 403);
++            }
+         }
+
+         $result = $this->inventoryEngine->useItem($session, $item, $targetObject);
++        if (! $result['ok']) {
++            $status = $result['status'] ?? 409;
++            if ($status === 404) {
++                abort(404);
++            }
++
++            return response()->json([
++                'error' => [
++                    'code' => $result['code'] ?? 'ITEM_USE_FAILED',
++                    'message' => $result['message'] ?? 'Unable to use inventory item.',
++                ],
++            ], $status);
++        }
++
+         $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+
+         return response()->json([
+@@ -151,44 +214,59 @@ public function useItem(
+     public function enterRoom(GameSession $session, Room $room): JsonResponse
+     {
+         Gate::authorize('operate', $session);
+-        $this->gameEngine->refreshExpiration($session);
+-
+-        if ($session->status !== GameSessionStatus::ACTIVE) {
+-            return $this->inactiveSessionError();
+-        }
+
+         if ($room->game_id !== $session->game_id) {
+             abort(404);
+         }
+
+-        $check = $this->ruleEngine->canEnterRoom($session, $room);
+-        if (! $check['allowed']) {
+-            return response()->json([
+-                'error' => [
+-                    'code' => 'ROOM_LOCKED',
+-                    'message' => $check['reason'] ?? 'Room is locked.',
+-                ],
+-            ], 403);
+-        }
++        $result = DB::transaction(function () use ($session, $room): array {
++            /** @var GameSession $lockedSession */
++            $lockedSession = GameSession::query()
++                ->whereKey($session->id)
++                ->lockForUpdate()
++                ->firstOrFail();
++
++            $this->gameEngine->refreshExpiration($lockedSession);
++
++            if ($lockedSession->status !== GameSessionStatus::ACTIVE) {
++                return ['ok' => false, 'status' => 409, 'code' => 'SESSION_NOT_ACTIVE', 'message' => 'Session is not active.'];
++            }
++
++            $check = $this->ruleEngine->canEnterRoom($lockedSession, $room);
++            if (! $check['allowed']) {
++                return ['ok' => false, 'status' => 403, 'code' => 'ROOM_LOCKED', 'message' => $check['reason'] ?? 'Room is locked.'];
++            }
+
+-        DB::transaction(function () use ($session, $room): void {
+-            $session->current_room_id = $room->id;
+-            $session->save();
++            $lockedSession->current_room_id = $room->id;
++            $lockedSession->save();
+
+-            SessionUnlock::query()->firstOrCreate(
++            SessionUnlock::query()->createOrFirst(
+                 [
+-                    'game_session_id' => $session->id,
++                    'game_session_id' => $lockedSession->id,
+                     'unlock_type' => 'room',
+                     'target_id' => $room->id,
+                 ],
+                 ['unlocked_at' => now()],
+             );
++
++            return ['ok' => true, 'session' => $lockedSession];
+         });
+
+-        $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
++        if (! $result['ok']) {
++            return response()->json([
++                'error' => [
++                    'code' => $result['code'],
++                    'message' => $result['message'],
++                ],
++            ], $result['status']);
++        }
++
++        /** @var GameSession $updatedSession */
++        $updatedSession = $result['session'];
++        $updatedSession->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+
+         return response()->json([
+-            'data' => (new GameSessionResource($session))->resolve(),
++            'data' => (new GameSessionResource($updatedSession))->resolve(),
+         ]);
+     }
+
+diff --git a/backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php b/backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php
+new file mode 100644
+index 0000000..d46eb05
+--- /dev/null
++++ b/backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php
+@@ -0,0 +1,67 @@
++<?php
++
++declare(strict_types=1);
++
++use App\Enums\GameSessionStatus;
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Database\Schema\Blueprint;
++use Illuminate\Support\Facades\DB;
++use Illuminate\Support\Facades\Schema;
++
++return new class extends Migration
++{
++    public function up(): void
++    {
++        // Preflight invariant check: abort without mutating existing data if any
++        // (user_id, game_id) pair already has multiple active sessions.
++        $duplicateGroups = DB::table('game_sessions')
++            ->select('user_id', 'game_id')
++            ->where('status', GameSessionStatus::ACTIVE->value)
++            ->groupBy('user_id', 'game_id')
++            ->havingRaw('COUNT(*) > 1')
++            ->get();
++
++        if ($duplicateGroups->isNotEmpty()) {
++            $details = [];
++            foreach ($duplicateGroups as $group) {
++                $ids = DB::table('game_sessions')
++                    ->where('user_id', $group->user_id)
++                    ->where('game_id', $group->game_id)
++                    ->where('status', GameSessionStatus::ACTIVE->value)
++                    ->orderBy('id')
++                    ->pluck('id')
++                    ->all();
++
++                $details[] = sprintf(
++                    '(user_id=%s, game_id=%s, session_ids=[%s])',
++                    $group->user_id,
++                    $group->game_id,
++                    implode(',', $ids),
++                );
++            }
++
++            throw new RuntimeException(
++                'Cannot enforce active session uniqueness: duplicate active game_sessions found for '
++                .implode('; ', $details)
++                .'. Resolve duplicate active sessions before running this migration.',
++            );
++        }
++
++        Schema::table('game_sessions', function (Blueprint $table): void {
++            $table->unsignedTinyInteger('active_lock')
++                ->nullable()
++                ->virtualAs("CASE WHEN status = 'active' THEN 1 ELSE NULL END")
++                ->after('status');
++
++            $table->unique(['user_id', 'game_id', 'active_lock'], 'game_sessions_user_game_active_unique');
++        });
++    }
++
++    public function down(): void
++    {
++        Schema::table('game_sessions', function (Blueprint $table): void {
++            $table->dropUnique('game_sessions_user_game_active_unique');
++            $table->dropColumn('active_lock');
++        });
++    }
++};
+diff --git a/backend/tests/Feature/Phase10GameplayAuthorizationTest.php b/backend/tests/Feature/Phase10GameplayAuthorizationTest.php
+new file mode 100644
+index 0000000..4e570ec
+--- /dev/null
++++ b/backend/tests/Feature/Phase10GameplayAuthorizationTest.php
+@@ -0,0 +1,405 @@
++<?php
++
++declare(strict_types=1);
++
++namespace Tests\Feature;
++
++use App\Enums\ChallengeStatus;
++use App\Enums\EnrollmentStatus;
++use App\Enums\GameSessionStatus;
++use App\Enums\GameStatus;
++use App\Enums\UserRole;
++use App\Models\Challenge;
++use App\Models\Course;
++use App\Models\Enrollment;
++use App\Models\Game;
++use App\Models\GameObject;
++use App\Models\GameSession;
++use App\Models\Room;
++use App\Models\User;
++use Illuminate\Foundation\Testing\RefreshDatabase;
++use Tests\TestCase;
++
++class Phase10GameplayAuthorizationTest extends TestCase
++{
++    use RefreshDatabase;
++
++    private function makeUser(UserRole $role): array
++    {
++        $user = User::factory()->create();
++        $user->role = $role;
++        $user->save();
++
++        $token = $user->createToken('game-client', ['*'], now()->addMinutes(480))->plainTextToken;
++
++        return [$user, $token];
++    }
++
++    /**
++     * @return array{
++     *   student: User,
++     *   token: string,
++     *   otherToken: string,
++     *   game: Game,
++     *   otherGame: Game,
++     *   room1: Room,
++     *   room2: Room,
++     *   room1Object: GameObject,
++     *   room2Object: GameObject,
++     *   otherGameObject: GameObject,
++     *   room1Challenge: Challenge,
++     *   room2Challenge: Challenge,
++     *   draftChallenge: Challenge,
++     *   lockedObjectChallenge: Challenge,
++     *   otherGameChallenge: Challenge
++     * }
++     */
++    private function seedScenario(): array
++    {
++        [$teacher] = $this->makeUser(UserRole::TEACHER);
++        [$student, $token] = $this->makeUser(UserRole::STUDENT);
++        [, $otherToken] = $this->makeUser(UserRole::STUDENT);
++
++        $course = new Course(['code' => 'AUTH_'.uniqid(), 'title' => 'Auth Course']);
++        $course->teacher_id = $teacher->id;
++        $course->save();
++
++        $enrollment = new Enrollment;
++        $enrollment->course_id = $course->id;
++        $enrollment->student_id = $student->id;
++        $enrollment->status = EnrollmentStatus::ACTIVE;
++        $enrollment->enrolled_at = now();
++        $enrollment->save();
++
++        $game = new Game(['title' => 'Auth Escape']);
++        $game->course_id = $course->id;
++        $game->status = GameStatus::PUBLISHED;
++        $game->published_at = now();
++        $game->save();
++
++        $room1 = new Room(['name' => 'Room 1', 'sort_order' => 1]);
++        $room1->game_id = $game->id;
++        $room1->save();
++
++        $room2 = new Room([
++            'name' => 'Room 2',
++            'sort_order' => 2,
++            'layout' => ['requires_previous_room' => true],
++        ]);
++        $room2->game_id = $game->id;
++        $room2->save();
++
++        $room1Object = new GameObject(['type' => 'key', 'name' => 'Room 1 Key']);
++        $room1Object->room_id = $room1->id;
++        $room1Object->save();
++
++        $lockedObject = new GameObject([
++            'type' => 'chest',
++            'name' => 'Locked Terminal',
++            'config' => ['unlock_requires' => ['required_item_object_id' => $room1Object->id]],
++        ]);
++        $lockedObject->room_id = $room1->id;
++        $lockedObject->save();
++
++        $room2Object = new GameObject(['type' => 'key', 'name' => 'Room 2 Key']);
++        $room2Object->room_id = $room2->id;
++        $room2Object->save();
++
++        $room1Challenge = new Challenge([
++            'type' => 'text_answer',
++            'title' => 'Room 1 Challenge',
++            'public_config' => ['prompt' => 'Answer'],
++            'secret_config' => ['correct_answer' => 'alpha'],
++        ]);
++        $room1Challenge->room_id = $room1->id;
++        $room1Challenge->save();
++
++        $room2Challenge = new Challenge([
++            'type' => 'text_answer',
++            'title' => 'Room 2 Challenge',
++            'public_config' => ['prompt' => 'Answer 2'],
++            'secret_config' => ['correct_answer' => 'beta'],
++        ]);
++        $room2Challenge->room_id = $room2->id;
++        $room2Challenge->save();
++
++        $draftChallenge = new Challenge([
++            'type' => 'text_answer',
++            'title' => 'Inactive Challenge',
++            'public_config' => ['prompt' => 'Hidden'],
++            'secret_config' => ['correct_answer' => 'gamma'],
++            'status' => ChallengeStatus::DISABLED,
++        ]);
++        $draftChallenge->room_id = $room1->id;
++        $draftChallenge->save();
++
++        $lockedObjectChallenge = new Challenge([
++            'type' => 'text_answer',
++            'title' => 'Locked Terminal Challenge',
++            'public_config' => ['prompt' => 'Terminal'],
++            'secret_config' => ['correct_answer' => 'delta'],
++        ]);
++        $lockedObjectChallenge->room_id = $room1->id;
++        $lockedObjectChallenge->game_object_id = $lockedObject->id;
++        $lockedObjectChallenge->save();
++
++        $otherGame = new Game(['title' => 'Other Escape']);
++        $otherGame->course_id = $course->id;
++        $otherGame->status = GameStatus::PUBLISHED;
++        $otherGame->published_at = now();
++        $otherGame->save();
++
++        $otherRoom = new Room(['name' => 'Other Room', 'sort_order' => 1]);
++        $otherRoom->game_id = $otherGame->id;
++        $otherRoom->save();
++
++        $otherGameObject = new GameObject(['type' => 'key', 'name' => 'Other Key']);
++        $otherGameObject->room_id = $otherRoom->id;
++        $otherGameObject->save();
++
++        $otherGameChallenge = new Challenge([
++            'type' => 'text_answer',
++            'title' => 'Other Game Challenge',
++            'public_config' => ['prompt' => 'Other'],
++            'secret_config' => ['correct_answer' => 'omega'],
++        ]);
++        $otherGameChallenge->room_id = $otherRoom->id;
++        $otherGameChallenge->save();
++
++        return compact(
++            'student',
++            'token',
++            'otherToken',
++            'game',
++            'otherGame',
++            'room1',
++            'room2',
++            'room1Object',
++            'room2Object',
++            'otherGameObject',
++            'room1Challenge',
++            'room2Challenge',
++            'draftChallenge',
++            'lockedObjectChallenge',
++            'otherGameChallenge',
++        );
++    }
++
++    public function test_unauthenticated_and_cross_user_and_missing_session_are_rejected(): void
++    {
++        $s = $this->seedScenario();
++
++        $sessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        // 1. Unauthenticated
++        $this->app['auth']->forgetGuards();
++        $this->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++            'game_object_id' => $s['room1Object']->id,
++        ])->assertStatus(401);
++
++        // 2. Other user accessing session
++        $this->app['auth']->forgetGuards();
++        $this->withHeader('Authorization', 'Bearer '.$s['otherToken'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++                'game_object_id' => $s['room1Object']->id,
++            ])
++            ->assertStatus(403);
++
++        // 3. Non-existent session
++        $this->app['auth']->forgetGuards();
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/999999/interact', [
++                'game_object_id' => $s['room1Object']->id,
++            ])
++            ->assertStatus(404);
++
++        $this->assertDatabaseCount('session_inventory_items', 0);
++        $this->assertDatabaseCount('session_unlocks', 0);
++    }
++
++    public function test_expired_and_non_active_sessions_cannot_perform_gameplay(): void
++    {
++        $s = $this->seedScenario();
++
+
++        $sessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        // 4. Expired session
++        GameSession::query()->whereKey($sessionId)->update([
++            'expires_at' => now()->subMinute(),
++        ]);
++
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++                'game_object_id' => $s['room1Object']->id,
++            ])
++            ->assertStatus(409)
++            ->assertJsonPath('error.code', 'SESSION_NOT_ACTIVE');
++
++        $this->assertDatabaseHas('game_sessions', [
++            'id' => $sessionId,
++            'status' => GameSessionStatus::EXPIRED->value,
++        ]);
++        $this->assertDatabaseCount('session_inventory_items', 0);
++
++        // 5. Abandoned session
++        $newSessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$newSessionId.'/abandon')
++            ->assertStatus(200);
++
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$newSessionId.'/challenges/'.$s['room1Challenge']->id.'/submit', [
++                'answer' => 'alpha',
++            ])
++            ->assertStatus(409)
++            ->assertJsonPath('error.code', 'SESSION_NOT_ACTIVE');
++
++        $this->assertDatabaseCount('challenge_attempts', 0);
++    }
++
++    public function test_object_and_challenge_room_and_game_boundaries_and_progression_are_enforced(): void
++    {
++        $s = $this->seedScenario();
++
++        $sessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        // 6. Object from another game
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++                'game_object_id' => $s['otherGameObject']->id,
++            ])
++            ->assertStatus(404);
++
++        // 7. Object from Room 2 while session is in Room 1
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++                'game_object_id' => $s['room2Object']->id,
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'OBJECT_NOT_IN_CURRENT_ROOM');
++
++        // 8. Challenge from another game
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/challenges/'.$s['otherGameChallenge']->id.'/submit', [
++                'answer' => 'omega',
++            ])
++            ->assertStatus(404);
++
++        // 9. Challenge from Room 2 while session is in Room 1
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/challenges/'.$s['room2Challenge']->id.'/submit', [
++                'answer' => 'beta',
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'CHALLENGE_NOT_IN_CURRENT_ROOM');
++
++        // 10. Inactive/disabled challenge
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/challenges/'.$s['draftChallenge']->id.'/submit', [
++                'answer' => 'gamma',
++            ])
++            ->assertStatus(404);
++
++        // 11. Direct submission to challenge bound to locked object without unlocking
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/challenges/'.$s['lockedObjectChallenge']->id.'/submit', [
++                'answer' => 'delta',
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'UNLOCK_REQUIREMENT_NOT_MET');
++
++        // Direct enter Room 2 before completing Room 1 challenges
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/rooms/'.$s['room2']->id.'/enter')
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'ROOM_LOCKED');
++
++        // Verify none of the rejected actions mutated gameplay state
++        $this->assertDatabaseCount('session_inventory_items', 0);
++        $this->assertDatabaseCount('challenge_attempts', 0);
++        $this->assertDatabaseCount('challenge_completions', 0);
++        $this->assertDatabaseHas('game_sessions', [
++            'id' => $sessionId,
++            'current_room_id' => $s['room1']->id,
++        ]);
++
++        // 12. Valid interaction and challenge submission in current room succeed
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++                'game_object_id' => $s['room1Object']->id,
++            ])
++            ->assertStatus(200);
++
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/challenges/'.$s['room1Challenge']->id.'/submit', [
++                'answer' => 'alpha',
++            ])
++            ->assertStatus(200)
++            ->assertJsonPath('data.is_completed', true);
++
++        $this->assertDatabaseCount('session_inventory_items', 1);
++        $this->assertDatabaseCount('challenge_completions', 1);
++    }
++
++    public function test_stale_session_cannot_interact_or_submit_after_room_switch_or_status_transition(): void
++    {
++        $s = $this->seedScenario();
++
++        $sessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        /** @var GameSession $staleSession */
++        $staleSession = GameSession::query()->findOrFail($sessionId);
++
++        // Simulate concurrent enterRoom() moving session to Room 2 in DB
++        GameSession::query()->whereKey($sessionId)->update([
++            'current_room_id' => $s['room2']->id,
++        ]);
++
++        // Re-check inside lock must reject Room 1 challenge even with stale in-memory session
++        $engine = app(\App\Engines\ChallengeEngine::class);
++        $submitResult = $engine->submit($staleSession, $s['room1Challenge'], 'alpha', null, enforceRoomContext: true);
++
++        $this->assertFalse($submitResult['ok'] ?? true);
++        $this->assertSame(403, $submitResult['status']);
++        $this->assertSame('CHALLENGE_NOT_IN_CURRENT_ROOM', $submitResult['code']);
++        $this->assertDatabaseCount('challenge_attempts', 0);
++        $this->assertDatabaseCount('challenge_completions', 0);
++
++        // Interact in Room 1 via API after room moved to Room 2 must be rejected
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
++                'game_object_id' => $s['room1Object']->id,
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'OBJECT_NOT_IN_CURRENT_ROOM');
++
++        $this->assertDatabaseCount('session_inventory_items', 0);
++
++        // Simulate concurrent abandon() transitioning session out of ACTIVE
++        GameSession::query()->whereKey($sessionId)->update([
++            'status' => GameSessionStatus::ABANDONED->value,
++        ]);
++
++        $abandonedSubmit = $engine->submit($staleSession, $s['room2Challenge'], 'beta', null, enforceRoomContext: true);
++        $this->assertFalse($abandonedSubmit['ok'] ?? true);
++        $this->assertSame(409, $abandonedSubmit['status']);
++        $this->assertSame('SESSION_NOT_ACTIVE', $abandonedSubmit['code']);
++        $this->assertDatabaseCount('challenge_attempts', 0);
++    }
++}
+diff --git a/backend/tests/Feature/Phase10InventoryAndIntegrityTest.php b/backend/tests/Feature/Phase10InventoryAndIntegrityTest.php
+new file mode 100644
+index 0000000..fd97b2b
+--- /dev/null
++++ b/backend/tests/Feature/Phase10InventoryAndIntegrityTest.php
+@@ -0,0 +1,363 @@
++<?php
++
++declare(strict_types=1);
++
++namespace Tests\Feature;
++
++use App\Engines\InventoryEngine;
++use App\Enums\EnrollmentStatus;
++use App\Enums\GameSessionStatus;
++use App\Enums\GameStatus;
++use App\Enums\UserRole;
++use App\Models\Course;
++use App\Models\Enrollment;
++use App\Models\Game;
++use App\Models\GameObject;
++use App\Models\GameSession;
++use App\Models\Room;
++use App\Models\SessionInventoryItem;
++use App\Models\SessionUnlock;
++use App\Models\User;
++use Illuminate\Database\QueryException;
++use Illuminate\Foundation\Testing\RefreshDatabase;
++use Illuminate\Support\Facades\DB;
++use RuntimeException;
++use Tests\TestCase;
++
++class Phase10InventoryAndIntegrityTest extends TestCase
++{
++    use RefreshDatabase;
++
++    private function makeUser(UserRole $role): array
++    {
++        $user = User::factory()->create();
++        $user->role = $role;
++        $user->save();
++
++        $token = $user->createToken('game-client', ['*'], now()->addMinutes(480))->plainTextToken;
++
++        return [$user, $token];
++    }
++
++    private function seedInventoryScenario(): array
++    {
++        [$teacher] = $this->makeUser(UserRole::TEACHER);
++        [$student, $token] = $this->makeUser(UserRole::STUDENT);
++        [$otherStudent, $otherToken] = $this->makeUser(UserRole::STUDENT);
++
++        $course = new Course(['code' => 'INV10_'.uniqid(), 'title' => 'Inventory 10']);
++        $course->teacher_id = $teacher->id;
++        $course->save();
++
++        foreach ([$student, $otherStudent] as $s) {
++            $enrollment = new Enrollment;
++            $enrollment->course_id = $course->id;
++            $enrollment->student_id = $s->id;
++            $enrollment->status = EnrollmentStatus::ACTIVE;
++            $enrollment->enrolled_at = now();
++            $enrollment->save();
++        }
++
++        $game = new Game(['title' => 'Inventory Escape']);
++        $game->course_id = $course->id;
++        $game->status = GameStatus::PUBLISHED;
++        $game->published_at = now();
++        $game->save();
++
++        $room1 = new Room(['name' => 'Room 1', 'sort_order' => 1]);
++        $room1->game_id = $game->id;
++        $room1->save();
++
++        $room2 = new Room(['name' => 'Room 2', 'sort_order' => 2]);
++        $room2->game_id = $game->id;
++        $room2->save();
++
++        $key1 = new GameObject(['type' => 'key', 'name' => 'Gold Key']);
++        $key1->room_id = $room1->id;
++        $key1->save();
++
++        $wrongKey = new GameObject(['type' => 'key', 'name' => 'Rusty Key']);
++        $wrongKey->room_id = $room1->id;
++        $wrongKey->save();
++
++        $goldDoor = new GameObject([
++            'type' => 'door',
++            'name' => 'Gold Door',
++            'config' => [
++                'consumes_item' => true,
++                'unlock_requires' => ['required_item_object_id' => $key1->id],
++            ],
++        ]);
++        $goldDoor->room_id = $room1->id;
++        $goldDoor->save();
++
++        $plainObject = new GameObject(['type' => 'clue', 'name' => 'Plain Note']);
++        $plainObject->room_id = $room1->id;
++        $plainObject->save();
++
++        $room2Door = new GameObject([
++            'type' => 'door',
++            'name' => 'Room 2 Door',
++            'config' => [
++                'consumes_item' => true,
++                'unlock_requires' => ['required_item_object_id' => $key1->id],
++            ],
++        ]);
++        $room2Door->room_id = $room2->id;
++        $room2Door->save();
++
++        $otherGame = new Game(['title' => 'Other Game']);
++        $otherGame->course_id = $course->id;
++        $otherGame->status = GameStatus::PUBLISHED;
++        $otherGame->published_at = now();
++        $otherGame->save();
++
++        $otherRoom = new Room(['name' => 'Other Room', 'sort_order' => 1]);
++        $otherRoom->game_id = $otherGame->id;
++        $otherRoom->save();
++
++        $otherDoor = new GameObject([
++            'type' => 'door',
++            'name' => 'Other Door',
++            'config' => [
++                'consumes_item' => true,
++                'unlock_requires' => ['required_item_object_id' => $key1->id],
++            ],
++        ]);
++        $otherDoor->room_id = $otherRoom->id;
++        $otherDoor->save();
++
++        return compact(
++            'student',
++            'token',
++            'otherStudent',
++            'otherToken',
++            'game',
++            'room1',
++            'room2',
++            'key1',
++            'wrongKey',
++            'goldDoor',
++            'plainObject',
++            'room2Door',
++            'otherDoor',
++        );
++    }
++
++    public function test_invalid_item_usage_cases_are_rejected_without_consuming_or_unlocking(): void
++    {
++        $s = $this->seedInventoryScenario();
++
++        $sessionId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        $otherSessionId = $this->withHeader('Authorization', 'Bearer '.$s['otherToken'])
++            ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
++            ->assertStatus(201)
++            ->json('data.id');
++
++        $this->app['auth']->forgetGuards();
++        $otherItemId = $this->withHeader('Authorization', 'Bearer '.$s['otherToken'])
++            ->postJson('/api/v1/sessions/'.$otherSessionId.'/interact', ['game_object_id' => $s['key1']->id])
++            ->assertStatus(200)
++            ->json('data.collected_item.id');
++
++        $this->app['auth']->forgetGuards();
++        $goldKeyItemId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', ['game_object_id' => $s['key1']->id])
++            ->assertStatus(200)
++            ->json('data.collected_item.id');
++
++        $wrongKeyItemId = $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/interact', ['game_object_id' => $s['wrongKey']->id])
++            ->assertStatus(200)
++            ->json('data.collected_item.id');
++
++        // 1. Item from another session
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$otherItemId.'/use', [
++                'target_object_id' => $s['goldDoor']->id,
++            ])
++            ->assertStatus(404);
++
++        // 2. Wrong item on Gold Door
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$wrongKeyItemId.'/use', [
++                'target_object_id' => $s['goldDoor']->id,
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'UNLOCK_REQUIREMENT_NOT_MET');
++
++        // 3. Item on object that does not accept items
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$goldKeyItemId.'/use', [
++                'target_object_id' => $s['plainObject']->id,
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'UNLOCK_REQUIREMENT_NOT_MET');
++
++        // 4. Item on object from another game
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$goldKeyItemId.'/use', [
++                'target_object_id' => $s['otherDoor']->id,
++            ])
++            ->assertStatus(404);
++
++        // 5. Item on object from another room
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$goldKeyItemId.'/use', [
++                'target_object_id' => $s['room2Door']->id,
++            ])
++            ->assertStatus(403)
++            ->assertJsonPath('error.code', 'OBJECT_NOT_IN_CURRENT_ROOM');
++
++        $this->assertDatabaseHas('session_inventory_items', [
++            'id' => $goldKeyItemId,
++            'is_consumed' => false,
++        ]);
++        $this->assertDatabaseHas('session_inventory_items', [
++            'id' => $wrongKeyItemId,
++            'is_consumed' => false,
++        ]);
++        $this->assertDatabaseCount('session_unlocks', 0);
++
++        // 6. Valid use + repeated use rejected
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$goldKeyItemId.'/use', [
++                'target_object_id' => $s['goldDoor']->id,
++            ])
++            ->assertStatus(200)
++            ->assertJsonPath('data.is_consumed', true)
++            ->assertJsonPath('data.unlocked_object', true);
++
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$goldKeyItemId.'/use', [
++                'target_object_id' => $s['goldDoor']->id,
++            ])
++            ->assertStatus(409)
++            ->assertJsonPath('error.code', 'ITEM_ALREADY_CONSUMED');
++
++        // 7. Using an unconsumed item on an already-unlocked object returns 409 without consuming
++        $this->withHeader('Authorization', 'Bearer '.$s['token'])
++            ->postJson('/api/v1/sessions/'.$sessionId.'/inventory/'.$wrongKeyItemId.'/use', [
++                'target_object_id' => $s['goldDoor']->id,
++            ])
++            ->assertStatus(409)
++            ->assertJsonPath('error.code', 'OBJECT_ALREADY_UNLOCKED');
++
++        $this->assertDatabaseHas('session_inventory_items', [
++            'id' => $wrongKeyItemId,
++            'is_consumed' => false,
++        ]);
++
++        $this->assertDatabaseCount('session_unlocks', 1);
++    }
++
++    public function test_engine_rechecks_consumed_flag_inside_lock_and_rolls_back_on_unlock_failure(): void
++    {
++        $s = $this->seedInventoryScenario();
++
++        $session = new GameSession;
++        $session->user_id = $s['student']->id;
++        $session->game_id = $s['game']->id;
++        $session->current_room_id = $s['room1']->id;
++        $session->started_at = now();
++        $session->expires_at = now()->addMinutes(60);
++        $session->save();
++
++        $item = new SessionInventoryItem;
++        $item->game_session_id = $session->id;
++        $item->game_object_id = $s['key1']->id;
++        $item->item_key = 'gold_key';
++        $item->name = 'Gold Key';
++        $item->quantity = 1;
++        $item->is_consumed = false;
++        $item->acquired_at = now();
++        $item->save();
++
++        // Simulate stale in-memory model where DB row was already consumed by a concurrent request
++        $staleItem = SessionInventoryItem::query()->findOrFail($item->id);
++        SessionInventoryItem::query()->whereKey($item->id)->update(['is_consumed' => true]);
++
++        /** @var InventoryEngine $engine */
++        $engine = app(InventoryEngine::class);
++        $staleResult = $engine->useItem($session, $staleItem, $s['goldDoor']);
++
++        $this->assertFalse($staleResult['ok']);
++        $this->assertSame(409, $staleResult['status']);
++        $this->assertSame('ITEM_ALREADY_CONSUMED', $staleResult['code']);
++        $this->assertDatabaseCount('session_unlocks', 0);
++
++        // Reset item to unconsumed and verify rollback if SessionUnlock creation fails
++        SessionInventoryItem::query()->whereKey($item->id)->update(['is_consumed' => false]);
++        $freshItem = SessionInventoryItem::query()->findOrFail($item->id);
++
++        SessionUnlock::creating(static function (): void {
++            throw new RuntimeException('Simulated unlock persistence failure');
++        });
++
++        try {
++            $engine->useItem($session, $freshItem, $s['goldDoor']);
++            $this->fail('Expected RuntimeException');
++        } catch (RuntimeException) {
++            // Expected
++        } finally {
++            SessionUnlock::flushEventListeners();
++        }
++
++        $this->assertDatabaseHas('session_inventory_items', [
++            'id' => $item->id,
++            'is_consumed' => false,
++        ]);
++        $this->assertDatabaseCount('session_unlocks', 0);
++    }
++
++    public function test_active_session_uniqueness_is_enforced_at_database_level_and_migration_is_reversible(): void
++    {
++        $s = $this->seedInventoryScenario();
++
++        $session = new GameSession;
++        $session->user_id = $s['student']->id;
++        $session->game_id = $s['game']->id;
++        $session->current_room_id = $s['room1']->id;
++        $session->status = GameSessionStatus::ACTIVE;
++        $session->started_at = now();
++        $session->expires_at = now()->addMinutes(60);
++        $session->save();
++
++        // Completed, abandoned, and expired sessions for the same (user_id, game_id) must still be allowed
++        foreach ([GameSessionStatus::COMPLETED, GameSessionStatus::ABANDONED, GameSessionStatus::EXPIRED] as $nonActiveStatus) {
++            DB::table('game_sessions')->insert([
++                'user_id' => $s['student']->id,
++                'game_id' => $s['game']->id,
++                'current_room_id' => $s['room1']->id,
++                'status' => $nonActiveStatus->value,
++                'total_score' => 100,
++                'total_xp' => 50,
++                'started_at' => now()->subHour(),
++                'expires_at' => now()->addHour(),
++                'completed_at' => $nonActiveStatus === GameSessionStatus::COMPLETED ? now()->subMinutes(10) : null,
++                'created_at' => now(),
++                'updated_at' => now(),
++            ]);
++        }
++
++        // Attempting to insert a second ACTIVE session for same (user_id, game_id) must fail at DB level
++        $this->expectException(QueryException::class);
++
++        DB::table('game_sessions')->insert([
++            'user_id' => $s['student']->id,
++            'game_id' => $s['game']->id,
++            'current_room_id' => $s['room1']->id,
++            'status' => GameSessionStatus::ACTIVE->value,
++            'total_score' => 0,
++            'total_xp' => 0,
++            'started_at' => now(),
++            'expires_at' => now()->addMinutes(60),
++            'created_at' => now(),
++            'updated_at' => now(),
++        ]);
++    }
++}
+diff --git a/backend/tests/Feature/Phase10MigrationRollbackTest.php b/backend/tests/Feature/Phase10MigrationRollbackTest.php
+new file mode 100644
+index 0000000..8fabf4f
+--- /dev/null
++++ b/backend/tests/Feature/Phase10MigrationRollbackTest.php
+@@ -0,0 +1,106 @@
++<?php
++
++declare(strict_types=1);
++
++namespace Tests\Feature;
++
++use App\Enums\GameSessionStatus;
++use App\Enums\GameStatus;
++use App\Enums\UserRole;
++use App\Models\Course;
++use App\Models\Game;
++use App\Models\User;
++use Illuminate\Foundation\Testing\RefreshDatabase;
++use Illuminate\Support\Facades\DB;
++use Illuminate\Support\Facades\Schema;
++use RuntimeException;
++use Tests\TestCase;
++
++class Phase10MigrationRollbackTest extends TestCase
++{
++    use RefreshDatabase;
++
++    protected function beginDatabaseTransaction(): void
++    {
++        // DDL statements in migration rollback tests cause implicit commits in MySQL.
++    }
++
++    public function test_active_session_uniqueness_migration_rolls_back_and_reapplies_cleanly(): void
++    {
++        $migration = require database_path('migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php');
++
++        $this->assertTrue(Schema::hasColumn('game_sessions', 'active_lock'));
++
++        $migration->down();
++        $this->assertFalse(Schema::hasColumn('game_sessions', 'active_lock'));
++
++        $migration->up();
++        $this->assertTrue(Schema::hasColumn('game_sessions', 'active_lock'));
++    }
++
++    public function test_active_session_uniqueness_migration_aborts_without_mutating_duplicates(): void
++    {
++        $migration = require database_path('migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php');
++        $migration->down();
++
++        $teacher = User::factory()->create(['role' => UserRole::TEACHER]);
++        $student = User::factory()->create(['role' => UserRole::STUDENT]);
++
++        $course = new Course(['code' => 'MIG_'.uniqid(), 'title' => 'Migration Course']);
++        $course->teacher_id = $teacher->id;
++        $course->save();
++
++        $game = new Game(['title' => 'Migration Game']);
++        $game->course_id = $course->id;
++        $game->status = GameStatus::PUBLISHED;
++        $game->published_at = now();
++        $game->save();
++
++        $id1 = DB::table('game_sessions')->insertGetId([
++            'user_id' => $student->id,
++            'game_id' => $game->id,
++            'status' => GameSessionStatus::ACTIVE->value,
++            'total_score' => 0,
++            'total_xp' => 0,
++            'started_at' => now()->subMinutes(10),
++            'expires_at' => now()->addHour(),
++            'created_at' => now(),
++            'updated_at' => now(),
++        ]);
++
++        $id2 = DB::table('game_sessions')->insertGetId([
++            'user_id' => $student->id,
++            'game_id' => $game->id,
++            'status' => GameSessionStatus::ACTIVE->value,
++            'total_score' => 0,
++            'total_xp' => 0,
++            'started_at' => now(),
++            'expires_at' => now()->addHour(),
++            'created_at' => now(),
++            'updated_at' => now(),
++        ]);
++
++        try {
++            $migration->up();
++            $this->fail('Expected RuntimeException when duplicate active sessions exist.');
++        } catch (RuntimeException $e) {
++            $this->assertStringContainsString("user_id={$student->id}", $e->getMessage());
++            $this->assertStringContainsString("game_id={$game->id}", $e->getMessage());
++        } finally {
++            // Verify existing rows were NOT mutated
++            $this->assertDatabaseHas('game_sessions', [
++                'id' => $id1,
++                'status' => GameSessionStatus::ACTIVE->value,
++            ]);
++            $this->assertDatabaseHas('game_sessions', [
++                'id' => $id2,
++                'status' => GameSessionStatus::ACTIVE->value,
++            ]);
++            $this->assertFalse(Schema::hasColumn('game_sessions', 'active_lock'));
++
++            // Clean up duplicate before re-applying migration so DB stays consistent
++            DB::table('game_sessions')->where('id', $id1)->delete();
++            $migration->up();
++        }
++    }
++}
+diff --git a/docs/TEAM/B1-API-CONTRACT-AUDIT.md b/docs/TEAM/B1-API-CONTRACT-AUDIT.md
+new file mode 100644
+index 0000000..0a1a1a7
+--- /dev/null
++++ b/docs/TEAM/B1-API-CONTRACT-AUDIT.md
+@@ -0,0 +1,89 @@
++# EduQuest — Phase 10 / B1.3 API Contract Audit
++
++- **Date:** 2026-12-24
++- **Branch:** `work/backend`
++- **Baseline:** `399df81df3a52b1d75494a9ef8e418141ae4d039` (`v1.0.0-rc.1`)
++- **Audited Contract:** `docs/API-CONTRACT.md`
++- **Audited Implementation:** `backend/routes/api.php`, `backend/app/Http/Controllers/Api/V1/*`, `backend/app/Http/Requests/*`, `backend/app/Http/Resources/*`, `backend/bootstrap/app.php`
++
++---
++
++## 1. Executive Summary
++
++1. **Contract Status Staleness:** `docs/API-CONTRACT.md` still carries the header note *"All endpoints below are PROPOSED for MVP planning"* and labels Section 2 *"Proposed Endpoint Groups"*, even though all listed endpoint groups are **IMPLEMENTED** in `backend/routes/api.php`.
++2. **Undocumented Implemented Endpoints:** `GET /api/v1/games`, `GET /api/v1/health`, and `GET /api/v1/health/ready` are implemented in `backend/routes/api.php` but omitted from `docs/API-CONTRACT.md`.
++3. **Section Numbering Gap:** `docs/API-CONTRACT.md` jumps from `2.4` to `2.6` (missing `2.5`).
++4. **Error Envelope Mismatch (Framework Exceptions):** Controller-level errors return `{ "error": { "code": "...", "message": "..." } }`, whereas Laravel framework exceptions (`422` `ValidationException`, `401` `AuthenticationException`, `403` `AuthorizationException`, `404` `ModelNotFoundException`) are rendered by Laravel's default JSON exception handler (`{ "message": "...", "errors"?: {...} }`) because `backend/bootstrap/app.php` only configures `shouldRenderJsonWhen`.
++5. **No Breaking Shared Contract Changes Made in B1:** Per B1 rules, no shared contract fields, paths, or status codes were altered without Project Owner approval. B1.1/B1.2 security fixes only enforce server-side room/item/unlock invariants and return standard `{ "error": { "code": ..., "message": ... } }` responses on invalid gameplay actions.
++
++---
++
++## 2. Endpoint-by-Endpoint Audit Table
++
++| Endpoint | Contract status | Implementation status | Mismatch | Frontend impact | Recommendation |
++|---|---|---|---|---|---|
++| `GET /api/v1/health` | MISSING (not in contract) | IMPLEMENTED (`HealthController::liveness`) | Not documented in `API-CONTRACT.md` | None (infra/ops) | Document in `API-CONTRACT.md` (B2) |
++| `GET /api/v1/health/ready` | MISSING (not in contract) | IMPLEMENTED (`HealthController::readiness`) | Not documented in `API-CONTRACT.md` | None (infra/ops) | Document in `API-CONTRACT.md` (B2) |
++| `POST /api/v1/auth/login` | PROPOSED | IMPLEMENTED (`AuthController::login`) | Contract says `PROPOSED`; validation 422 uses Laravel `{message, errors}` | Low if frontends already parse Laravel 422 | Update status to `IMPLEMENTED`; confirm 422 envelope |
++| `POST /api/v1/auth/logout` | PROPOSED | IMPLEMENTED (`AuthController::logout`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/auth/me` | PROPOSED | IMPLEMENTED (`AuthController::me`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/auth/password/forgot` | PROPOSED | IMPLEMENTED (`PasswordResetController::forgot`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/auth/password/reset` | PROPOSED | IMPLEMENTED (`PasswordResetController::reset`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/admin/users` | PROPOSED | IMPLEMENTED (`AdminUserController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/admin/users/{user}/role` | PROPOSED | IMPLEMENTED (`AdminUserController::updateRole`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/admin/users/{user}/status` | PROPOSED | IMPLEMENTED (`AdminUserController::updateStatus`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/courses` | PROPOSED | IMPLEMENTED (`CourseController::index`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/courses` | PROPOSED | IMPLEMENTED (`CourseController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/courses/{course}` | PROPOSED | IMPLEMENTED (`CourseController::show`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/courses/{course}` | PROPOSED | IMPLEMENTED (`CourseController::update`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/courses/{course}/archive` | PROPOSED | IMPLEMENTED (`CourseController::archive`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/courses/{course}/enrollments` | PROPOSED | IMPLEMENTED (`EnrollmentController::index`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/courses/{course}/enrollments` | PROPOSED | IMPLEMENTED (`EnrollmentController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/courses/{course}/enrollments/{enrollment}` | PROPOSED | IMPLEMENTED (`EnrollmentController::update`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/games` | MISSING (not in contract) | IMPLEMENTED (`GameController::index`) | Implemented (`student` sees published+enrolled, `teacher` sees owned, `admin` sees all) but missing from `API-CONTRACT.md` | High if Game Client/Builder relies on it | Add to `API-CONTRACT.md` (B2) |
++| `GET /api/v1/courses/{course}/games` | PROPOSED | IMPLEMENTED (`GameController::indexByCourse`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/courses/{course}/games` | PROPOSED | IMPLEMENTED (`GameController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/games/{game}` | PROPOSED | IMPLEMENTED (`GameController::show`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/games/{game}` | PROPOSED | IMPLEMENTED (`GameController::update`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/games/{game}/publish` | PROPOSED | IMPLEMENTED (`GameController::publish`) | Publish only checks status transition (`draft -> published`); does not enforce minimum rooms/challenges readiness | Medium (teacher could publish empty game) | Confirm publish readiness rules with Project Owner |
++| `POST /api/v1/games/{game}/archive` | PROPOSED | IMPLEMENTED (`GameController::archive`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/games/{game}/rooms` | PROPOSED | IMPLEMENTED (`RoomController::index`) | Contract says `PROPOSED`; paginated 25/page | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/games/{game}/rooms` | PROPOSED | IMPLEMENTED (`RoomController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/games/{game}/rooms/{room}` | PROPOSED | IMPLEMENTED (`RoomController::show`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/games/{game}/rooms/{room}` | PROPOSED | IMPLEMENTED (`RoomController::update`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `DELETE /api/v1/games/{game}/rooms/{room}` | PROPOSED | IMPLEMENTED (`RoomController::destroy`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/games/{game}/rooms/reorder` | PROPOSED | IMPLEMENTED (`RoomController::reorder`) | Contract says `PROPOSED`; expects `{ ordered_ids: int[] }` | None | Document `ordered_ids` schema in B2 |
++| `GET /api/v1/rooms/{room}/objects` | PROPOSED | IMPLEMENTED (`GameObjectController::index`) | Contract says `PROPOSED`; paginated 50/page | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/rooms/{room}/objects` | PROPOSED | IMPLEMENTED (`GameObjectController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/rooms/{room}/objects/{object}` | PROPOSED | IMPLEMENTED (`GameObjectController::update`) | Route param is `{gameObject}`, contract writes `{object}` | None (URL path identical) | Align doc param naming |
++| `DELETE /api/v1/rooms/{room}/objects/{object}` | PROPOSED | IMPLEMENTED (`GameObjectController::destroy`) | Route param is `{gameObject}`, contract writes `{object}` | None | Align doc param naming |
++| `POST /api/v1/rooms/{room}/objects/reorder` | PROPOSED | IMPLEMENTED (`GameObjectController::reorder`) | Contract says `PROPOSED`; expects `{ ordered_ids: int[] }` | None | Document `ordered_ids` schema in B2 |
++| `GET /api/v1/rooms/{room}/challenges` | PROPOSED | IMPLEMENTED (`ChallengeController::index`) | Contract says `PROPOSED`; `secret_config` omitted for students | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/rooms/{room}/challenges` | PROPOSED | IMPLEMENTED (`ChallengeController::store`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/rooms/{room}/challenges/{challenge}` | PROPOSED | IMPLEMENTED (`ChallengeController::show`) | Contract says `PROPOSED`; `secret_config` omitted for students | None | Update status to `IMPLEMENTED` |
++| `PATCH /api/v1/rooms/{room}/challenges/{challenge}` | PROPOSED | IMPLEMENTED (`ChallengeController::update`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `DELETE /api/v1/rooms/{room}/challenges/{challenge}` | PROPOSED | IMPLEMENTED (`ChallengeController::destroy`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/rooms/{room}/challenges/reorder` | PROPOSED | IMPLEMENTED (`ChallengeController::reorder`) | Contract says `PROPOSED`; expects `{ ordered_ids: int[] }` | None | Document `ordered_ids` schema in B2 |
++| `POST /api/v1/games/{game}/sessions` | PROPOSED | IMPLEMENTED (`GameSessionController::store`) | Contract says `PROPOSED`; returns 201 on create, 200 on resume | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/sessions` | PROPOSED | IMPLEMENTED (`GameSessionController::index`) | Contract says `PROPOSED`; paginated 15/page | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/sessions/{session}` | PROPOSED | IMPLEMENTED (`GameSessionController::show`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/sessions/{session}/interact` | PROPOSED | IMPLEMENTED (`GameplayController::interact`) | B1.1 added `403 OBJECT_NOT_IN_CURRENT_ROOM` when object is not in `current_room_id` | Positive (blocks out-of-room exploit) | Update status to `IMPLEMENTED` |
++| `POST /api/v1/sessions/{session}/challenges/{challenge}/submit` | PROPOSED | IMPLEMENTED (`ChallengeSubmissionController::store`) | B1.1 added `403 CHALLENGE_NOT_IN_CURRENT_ROOM` & `403 UNLOCK_REQUIREMENT_NOT_MET` | Positive (blocks room/lock bypass) | Update status to `IMPLEMENTED` |
++| `GET /api/v1/sessions/{session}/inventory` | PROPOSED | IMPLEMENTED (`GameplayController::inventory`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/sessions/{session}/inventory/{item}/use` | PROPOSED | IMPLEMENTED (`GameplayController::useItem`) | B1.1/B1.2 enforce room check, `is_consumed` lock check, and `RuleEngine` unlock validation | Positive (blocks invalid/double use) | Update status to `IMPLEMENTED` |
++| `POST /api/v1/sessions/{session}/rooms/{room}/enter` | PROPOSED | IMPLEMENTED (`GameplayController::enterRoom`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/sessions/{session}/complete` | PROPOSED | IMPLEMENTED (`GameSessionController::complete`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `POST /api/v1/sessions/{session}/abandon` | PROPOSED | IMPLEMENTED (`GameSessionController::abandon`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++| `GET /api/v1/sessions/{session}/results` | PROPOSED | IMPLEMENTED (`GameSessionController::results`) | Contract says `PROPOSED` | None | Update status to `IMPLEMENTED` |
++
++---
++
++## 3. Items Requiring Project Owner Decision (Deferred to B2)
++
++1. **Global Exception Envelope Standardization (`bootstrap/app.php`):**
++   - Currently, Laravel's `ValidationException` (422), `AuthenticationException` (401), `AuthorizationException` (403), and `ModelNotFoundException` (404) return `{ "message": "...", "errors"?: {...} }` rather than `{ "error": { "code": "...", "message": "...", "details": {...} } }`.
++   - **Impact:** Both `frontend/game-client/` and `frontend/teacher-builder/` may already expect Laravel's default `errors` shape on `422` or `{ error: ... }`. Changing this requires coordinated Project Owner approval across all three teams.
++2. **Publish Readiness Policy (`GameController::publish`):**
++   - Decide whether publishing a game should require at least 1 room and/or 1 active challenge (`422` / `409` if empty), or remain a pure status transition.
++3. **Contract Documentation Sync (`docs/API-CONTRACT.md`):**
++   - Approve updating endpoint statuses from `PROPOSED` to `IMPLEMENTED`, adding `GET /api/v1/games` and `/health` endpoints, and documenting detailed request/response schemas in B2.
+diff --git a/docs/TEAM/B1-CODE-REVIEW.md b/docs/TEAM/B1-CODE-REVIEW.md
+new file mode 100644
+index 0000000..6395e7f
+--- /dev/null
++++ b/docs/TEAM/B1-CODE-REVIEW.md
+@@ -0,0 +1,109 @@
++# EduQuest — B1 Post-Implementation Code Review
++
++- **Date:** 2026-12-24
++- **Branch:** `work/backend`
++- **Reviewed Range:** `399df81df3a52b1d75494a9ef8e418141ae4d039` .. `fbcdeb7624f40dab44fd94c957df50371fb2d09e` (plus review-fix commit)
++- **Reviewer Role:** Independent Backend Code Reviewer
++
++---
++
++## 1. Review Summary
++
++An independent line-by-line review was conducted across all four B1 checkpoint commits (`114eaa3`, `c07754f`, `e9cd590`, `fbcdeb7`), covering gameplay authorization, inventory concurrency, `RuleEngine`, `createOrFirst()` atomicity, migration safety, API compatibility, and test quality.
++
++The core B1.1–B1.4 architecture and security fixes are sound and well-scoped to `backend/` and `docs/TEAM/`. Two `HIGH` concurrency/business-logic gaps were identified during review and fixed immediately on `work/backend`:
++1. `InventoryEngine::useItem()` did not check whether `$targetObject` was already unlocked before consuming an item.
++2. `GameplayController::enterRoom()` checked `status === ACTIVE` and `canEnterRoom()` outside `DB::transaction` without `lockForUpdate()`.
++
++Runtime execution of PHPUnit, MySQL 8.0 InnoDB, and Laravel Pint remains **BLOCKED** in this local Windows environment (no `php.exe`, no `backend/vendor`, Docker daemon stopped).
++
++---
++
++## 2. Critical / High Findings
++
++### [HIGH-1] Item Could Be Consumed on an Already-Unlocked Object
++- **Location:** `backend/app/Engines/InventoryEngine.php` (`useItem()`, lines 152–166 prior to review fix)
++- **Evidence:** `useItem()` validated `evaluateObjectUnlockWithItem()` and then set `$lockedItem->is_consumed = true` and called `SessionUnlock::query()->createOrFirst(...)` without checking if `SessionUnlock` already existed for `('object', $targetObject->id)`.
++- **Failure Scenario:** If a target object was already unlocked (e.g., via `interact()` or another item), a subsequent `use` request with an unconsumed item would consume the item unnecessarily.
++- **Impact:** Loss of valid player inventory item.
++- **Fix Applied:** Added a `SessionUnlock` existence check inside the `DB::transaction` lock in `InventoryEngine::useItem()` returning `409 OBJECT_ALREADY_UNLOCKED` without consuming the item.
++
++### [HIGH-2] `GameplayController::enterRoom()` Checked Session State Outside Transaction Lock
++- **Location:** `backend/app/Http/Controllers/Api/V1/GameplayController.php` (`enterRoom()`, lines 183–220 prior to review fix)
++- **Evidence:** `refreshExpiration()`, `status !== ACTIVE`, and `RuleEngine::canEnterRoom()` executed before `DB::transaction()`, and `DB::transaction()` updated `$session->current_room_id` without `lockForUpdate()`.
++- **Failure Scenario:** Concurrent `abandon()` or `complete()` could transition the session out of `ACTIVE` while `enterRoom()` was mid-flight, still updating `current_room_id` and inserting a room `SessionUnlock`.
++- **Impact:** State mutation on a non-active session.
++- **Fix Applied:** Moved expiration refresh, `ACTIVE` check, `canEnterRoom()`, `current_room_id` update, and `SessionUnlock::createOrFirst()` inside `DB::transaction()` under `GameSession::lockForUpdate()`.
++
++---
++
++## 3. Medium / Low Findings
++
++### [MEDIUM-1] `GameplayController::interact()` and `ChallengeSubmissionController::store()` Pre-Lock Room Check *(Resolved in Final Hardening)*
++- **Location:** `backend/app/Http/Controllers/Api/V1/GameplayController.php` (`interact()`), `backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php` (`store()`), `backend/app/Engines/ChallengeEngine.php` (`submit()`)
++- **Resolution:** `interact()` now acquires `GameSession::lockForUpdate()` inside `DB::transaction()` before re-checking `status === ACTIVE`, `current_room_id`, and `evaluateObjectUnlock()`. `ChallengeSubmissionController::store()` delegates with `enforceRoomContext: true` to `ChallengeEngine::submit()`, which re-checks `status === ACTIVE`, `current_room_id`, and linked `GameObject` unlock state inside its `GameSession::lockForUpdate()` transaction.
++
++### [MEDIUM-2] Migration Duplicate-Resolution Heuristic (`max('id')`) *(Resolved in Final Hardening)*
++- **Location:** `backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php` (`up()`)
++- **Resolution:** Replaced automatic `max('id')` expiration with a non-destructive preflight check that throws `RuntimeException` listing exact `(user_id, game_id, session_ids)` if duplicate active sessions exist, leaving existing rows untouched.
++
++### [MEDIUM-3] True Multi-Process Concurrency Not Testable Locally
++- **Location:** `backend/tests/Feature/Phase10InventoryAndIntegrityTest.php`
++- **Evidence:** `test_engine_rechecks_consumed_flag_inside_lock_and_rolls_back_on_unlock_failure()` tests stale-model re-check inside `lockForUpdate()`, which proves the code path but does **not** prove MySQL 8.0 InnoDB multi-connection row-lock contention.
++- **Impact:** Must be verified in CI against MySQL 8.0 InnoDB.
++
++---
++
++## 4. Migration Safety Review
++
++- **File:** `backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php`
++- **MySQL 8.0 InnoDB Compatibility:** `VIRTUAL` generated column `active_lock` (`CASE WHEN status = 'active' THEN 1 ELSE NULL END`) with `UNIQUE (user_id, game_id, active_lock)` is supported on MySQL 8.0 InnoDB and SQLite 3.31+.
++- **Invariant:** Because `NULL` values are distinct in SQL `UNIQUE` indexes, multiple `completed`, `abandoned`, or `expired` sessions per `(user_id, game_id)` remain allowed, while at most one `active` session per `(user_id, game_id)` is permitted.
++- **Idempotency / Rollback:** `up()` non-destructively expires older duplicate `active` rows before adding the index. `down()` cleanly drops `game_sessions_user_game_active_unique` and `active_lock`.
++
++---
++
++## 5. Concurrency Review
++
++- **`GameEngine::startOrResume()`:** Combines `lockForUpdate()` with DB unique index `game_sessions_user_game_active_unique` and `catch (UniqueConstraintViolationException)` fallback. Eliminates the gap-lock race when no active row exists.
++- **`InventoryEngine::useItem()`:** Acquires `GameSession` lock first, then `SessionInventoryItem` lock. Matches lock order across `GameEngine`, `ProgressEngine`, and `ChallengeEngine` (no lock-order inversion). Re-checks `status === ACTIVE`, `game_session_id`, `is_consumed`, and `SessionUnlock` inside the transaction.
++- **`SessionUnlock::createOrFirst()`:** Backed by `unique(['game_session_id', 'unlock_type', 'target_id'])` in `session_unlocks` and `#[Fillable(['game_session_id', 'unlock_type', 'target_id', 'unlocked_at'])]` on `SessionUnlock`. On MySQL 8.0 InnoDB, catching `UniqueConstraintViolationException` inside `DB::transaction` does not abort the transaction.
++
++---
++
++## 6. API Compatibility Review
++
++- **New Error Codes:** `OBJECT_NOT_IN_CURRENT_ROOM` (`403`), `CHALLENGE_NOT_IN_CURRENT_ROOM` (`403`), `UNLOCK_REQUIREMENT_NOT_MET` (`403`), `OBJECT_ALREADY_UNLOCKED` (`409`).
++- **Compatibility:** All use the standard `{ "error": { "code": "...", "message": "..." } }` envelope and only reject invalid/out-of-room/locked actions that were previously exploitable. No request/response schema, route path, or happy-path payload was altered.
++- **Project Owner Approval:** Deferred items (global framework exception envelope, publish readiness, `API-CONTRACT.md` status sync) remain documented in `docs/TEAM/B1-API-CONTRACT-AUDIT.md` for B2.
++
++---
++
++## 7. Test Quality Review
++
++- **`Phase10GameplayAuthorizationTest.php`:** Covers all 12 B1.1 authorization cases and asserts DB tables (`session_inventory_items`, `session_unlocks`, `challenge_attempts`, `challenge_completions`, `game_sessions.current_room_id`) remain unmodified on rejected requests.
++- **`Phase10InventoryAndIntegrityTest.php`:** Covers cross-session item use, wrong item, non-item-accepting object, cross-game/cross-room target, repeated use, already-unlocked object (`409 OBJECT_ALREADY_UNLOCKED`), stale-model re-check, transaction rollback on `SessionUnlock::creating` failure, and DB-level active-session uniqueness (`QueryException` on duplicate active, allowed on completed + active). Explicitly noted that stale-model test does not replace real MySQL multi-connection concurrency testing.
++- **`Phase10MigrationRollbackTest.php`:** Properly overrides `beginDatabaseTransaction()` (matching `Phase6MigrationRollbackTest`) and verifies `down()` / `up()` on `active_lock`.
++- **Execution Status:** All tests remain **BLOCKED** locally due to missing `php.exe` and `backend/vendor`.
++
++---
++
++## 8. Changes Made During Review
++
++1. [`backend/app/Engines/InventoryEngine.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/app/Engines/InventoryEngine.php) — Added `SessionUnlock` check in `useItem()` to return `409 OBJECT_ALREADY_UNLOCKED` without consuming the item if the target object is already unlocked.
++2. [`backend/app/Http/Controllers/Api/V1/GameplayController.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/app/Http/Controllers/Api/V1/GameplayController.php) — Wrapped `enterRoom()` state checks and `current_room_id` update inside `DB::transaction` with `GameSession::lockForUpdate()`.
++3. [`backend/tests/Feature/Phase10InventoryAndIntegrityTest.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/tests/Feature/Phase10InventoryAndIntegrityTest.php) — Added regression assertion for `409 OBJECT_ALREADY_UNLOCKED` without item consumption.
++
++---
++
++## 9. Remaining Blockers
++
++- **PHP / Composer / MySQL Runtime Unavailable Locally:** `php artisan test`, `./vendor/bin/phpunit -c phpunit.mysql.xml`, and `./vendor/bin/pint --test` are `BLOCKED` until executed in CI or a PHP 8.x + MySQL 8.0 environment.
++
++---
++
++## 10. Final Review Verdict
++
++**`REVIEW_APPROVED_WITH_WARNINGS`**
++
++All `CRITICAL` and `HIGH` code defects found during review have been fixed and committed on `work/backend` with zero shared-contract violations. However, this review does **not** replace automated test execution: B1 acceptance remains incomplete until the full PHPUnit suite (including MySQL 8.0 InnoDB) and Pint pass in CI.
+diff --git a/docs/TEAM/B1-FINAL-HARDENING-REPORT.md b/docs/TEAM/B1-FINAL-HARDENING-REPORT.md
+new file mode 100644
+index 0000000..ec80c4f
+--- /dev/null
++++ b/docs/TEAM/B1-FINAL-HARDENING-REPORT.md
+@@ -0,0 +1,94 @@
++# EduQuest — B1 Final Hardening Report
++
++- **Date:** 2026-12-24
++- **Branch:** `work/backend`
++- **Baseline:** `399df81df3a52b1d75494a9ef8e418141ae4d039` (`v1.0.0-rc.1`)
++- **Prior Checkpoint:** `23bc33085d404643893f0a4e3173befdd8965459`
++
++---
++
++## 1. Issues Resolved
++
++1. **`MEDIUM-1` — Gameplay Authorization Race Condition (`interact()` & `ChallengeSubmissionController::store()`):**
++   - `GameplayController::interact()` previously checked `status === ACTIVE`, `current_room_id`, and `RuleEngine::evaluateObjectUnlock()` outside `DB::transaction()`. It now acquires `GameSession::lockForUpdate()` inside `DB::transaction()` and re-verifies all three invariants before collecting or unlocking.
++   - `ChallengeSubmissionController::store()` previously checked `current_room_id` and linked `GameObject` unlock state outside `ChallengeEngine::submit()`. It now delegates directly to `ChallengeEngine::submit(..., enforceRoomContext: true)`, which re-verifies `status === ACTIVE`, `current_room_id`, challenge status/room/game, and linked `GameObject` unlock state inside its `GameSession::lockForUpdate()` transaction.
++2. **`MEDIUM-2` — Migration Safety (`2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php`):**
++   - Replaced automatic `MAX(id)` expiration of duplicate `active` sessions with a strict, non-destructive preflight check. If any `(user_id, game_id)` pair has `COUNT(*) > 1` active sessions, `up()` aborts by throwing a `RuntimeException` listing the exact `(user_id, game_id, session_ids)` without modifying any rows or adding `active_lock`.
++
++---
++
++## 2. Changed Files
++
++- [`backend/app/Http/Controllers/Api/V1/GameplayController.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/app/Http/Controllers/Api/V1/GameplayController.php) — `interact()` wrapped in `DB::transaction` with `GameSession::lockForUpdate()`.
++- [`backend/app/Engines/ChallengeEngine.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/app/Engines/ChallengeEngine.php) — Added `enforceRoomContext` authoritative re-checks inside `submit()`'s `GameSession::lockForUpdate()` transaction.
++- [`backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/app/Http/Controllers/Api/V1/ChallengeSubmissionController.php) — Thinned controller to authorize and delegate to `ChallengeEngine::submit(..., enforceRoomContext: true)`.
++- [`backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/database/migrations/2026_12_24_150000_add_active_session_uniqueness_to_game_sessions_table.php) — Preflight duplicate-active check without data mutation.
++- [`backend/tests/Feature/Phase10GameplayAuthorizationTest.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/tests/Feature/Phase10GameplayAuthorizationTest.php) — Added stale-session room-switch and abandoned-status race regression tests.
++- [`backend/tests/Feature/Phase10InventoryAndIntegrityTest.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/tests/Feature/Phase10InventoryAndIntegrityTest.php) — Verified `completed`, `abandoned`, and `expired` sessions coexist alongside `active`.
++- [`backend/tests/Feature/Phase10MigrationRollbackTest.php`](file:///c:/Users/tungb/Downloads/EduQuest/backend/tests/Feature/Phase10MigrationRollbackTest.php) — Added preflight abort test verifying zero data mutation when duplicates exist.
++- [`docs/TEAM/B1-CODE-REVIEW.md`](file:///c:/Users/tungb/Downloads/EduQuest/docs/TEAM/B1-CODE-REVIEW.md) — Updated `MEDIUM-1` and `MEDIUM-2` statuses to resolved.
++
++---
++
++## 3. Lock & Transaction Design
++
++Strict lock acquisition order across all gameplay engines and controllers:
++1. **`GameSession` (`lockForUpdate()`)** — Always acquired first in `GameEngine::startOrResume()`, `GameEngine::abandon()`, `ProgressEngine::complete()`, `GameplayController::enterRoom()`, `GameplayController::interact()`, `InventoryEngine::useItem()`, and `ChallengeEngine::submit()`.
++2. **`SessionInventoryItem` (`lockForUpdate()`)** — Acquired strictly *after* `GameSession` in `InventoryEngine::useItem()` (and standalone in `InventoryEngine::collect()`, which never locks `GameSession` afterward).
++3. **Idempotent / Unique-Constrained Writes** — `SessionUnlock::createOrFirst()`, `ChallengeAttempt` (`idempotency_key` unique), `ChallengeCompletion` (`(game_session_id, challenge_id)` unique), and `ScoreTransaction` (`(game_session_id, reference_key)` unique).
++
++No lock-order inversion exists. `GameplayController::interact()` calls `InventoryEngine::collect()` inside the outer `GameSession` lock transaction (Laravel savepoint), preserving single-commit atomicity.
++
++---
++
++## 4. Migration Strategy
++
++1. `up()` queries `game_sessions` for `(user_id, game_id)` groups with `status = 'active'` and `COUNT(*) > 1`.
++2. If any duplicate exists, `up()` throws `RuntimeException` with exact `user_id`, `game_id`, and `session_ids` — zero rows mutated.
++3. Only when clean does `up()` add virtual generated column `active_lock` (`CASE WHEN status = 'active' THEN 1 ELSE NULL END`) and unique index `game_sessions_user_game_active_unique (user_id, game_id, active_lock)`.
++4. `down()` drops `game_sessions_user_game_active_unique` and `active_lock`.
++
++---
++
++## 5. Verification Status & CI Commands
++
++All runtime tests and static checks remain **BLOCKED** in this local Windows environment because `php.exe`, `backend/vendor`, and a running Docker/MySQL 8.0 service are not present.
++
++| Check | Command | Status | Reason |
++|---|---|---|---|
++| Phase 10 Tests | `php artisan test --filter=Phase10` | BLOCKED | Missing local PHP & `backend/vendor` |
++| Full Suite (SQLite) | `php artisan test` | BLOCKED | Missing local PHP & `backend/vendor` |
++| Full Suite (MySQL 8.0) | `./vendor/bin/phpunit -c phpunit.mysql.xml` | BLOCKED | Missing local PHP, `backend/vendor`, & MySQL service |
++| Laravel Pint | `./vendor/bin/pint --test` | BLOCKED | Missing local PHP & `backend/vendor` |
++| PHP Syntax Lint | `Get-ChildItem -Recurse -Filter *.php \| ForEach-Object { php -l $_.FullName }` | BLOCKED | Missing local PHP |
++
++**Exact CI / Runtime Verification Commands:**
++```bash
++cd backend
++composer install --no-interaction --prefer-dist
++find app database tests -name "*.php" -print0 | xargs -0 -n1 php -l
++./vendor/bin/pint --test
++php artisan test
++./vendor/bin/phpunit -c phpunit.mysql.xml
++```
++
++---
++
++## 6. Git State
++
++- **Branch:** `work/backend`
++- **Working Tree:** Clean (verified after final commit)
++- **Checkpoints on `work/backend`:** `114eaa3` -> `c07754f` -> `e9cd590` -> `fbcdeb7` -> `23bc330` -> `66e2dd3` -> `c9cc920` -> `85d8129` -> (final docs commit)
++
++---
++
++## 7. Remaining Risks
++
++- **True Multi-Connection MySQL Contention:** Stale-model unit/feature tests verify the `lockForUpdate()` re-check logic, but real parallel HTTP/MySQL InnoDB lock contention should be verified in CI / staging.
++- **Unverified Runtime Execution:** All Phase 10 code and tests must be executed on PHP 8.x + MySQL 8.0 InnoDB before `B1_ACCEPTED` can be declared.
++
++---
++
++## 8. Verdict
++
++**`B1_READY_FOR_RUNTIME_VERIFICATION`**
