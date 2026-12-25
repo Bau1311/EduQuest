@@ -1,23 +1,41 @@
 <script setup lang="ts">
-import { watch } from 'vue';
-import { RouterView, useRouter } from 'vue-router';
+import { onMounted, onUnmounted, watch } from 'vue';
+import { RouterView, useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from './stores/authStore';
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuthStore();
+const { isAuthenticated, sessionId, checkExpiry } = authStore;
+
+watch(() => route.path, () => {
+  if (isAuthenticated.value) document.getElementById('workspace-content')?.focus();
+}, { flush: 'post' });
 
 watch(
-  () => authStore.isAuthenticated.value,
+  isAuthenticated,
   (authenticated) => {
     if (!authenticated && router.currentRoute.value.meta.requiresAuth !== false) {
-      void router.push({ name: 'login' });
+      void router.replace({ name: 'login' });
     }
   },
 );
+
+onMounted(() => {
+  window.addEventListener('focus', checkExpiry);
+  document.addEventListener('visibilitychange', checkExpiry);
+});
+onUnmounted(() => {
+  window.removeEventListener('focus', checkExpiry);
+  document.removeEventListener('visibilitychange', checkExpiry);
+});
 </script>
 
 <template>
-  <main>
-    <RouterView />
-  </main>
+  <div>
+    <RouterView
+      v-if="route.meta.requiresAuth === false || isAuthenticated"
+      :key="sessionId ?? 'public'"
+    />
+  </div>
 </template>

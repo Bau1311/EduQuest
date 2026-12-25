@@ -3,6 +3,7 @@ export type UserStatus = 'active' | 'inactive' | 'suspended';
 export type CourseStatus = 'active' | 'archived';
 export type EnrollmentStatus = 'active' | 'inactive' | 'removed';
 export type GameStatus = 'draft' | 'published' | 'archived';
+export type OpaqueJson = Record<string, unknown> | unknown[];
 export type GameObjectType =
   | 'door'
   | 'chest'
@@ -115,7 +116,7 @@ export interface Room {
   name: string;
   description: string | null;
   sort_order: number;
-  layout: Record<string, unknown> | null;
+  layout: OpaqueJson | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -124,7 +125,7 @@ export interface RoomPayload {
   name: string;
   description?: string | null;
   sort_order?: number;
-  layout?: Record<string, unknown> | null;
+  layout?: OpaqueJson | null;
 }
 
 export interface GameObject {
@@ -135,7 +136,7 @@ export interface GameObject {
   x: number;
   y: number;
   sort_order: number;
-  config: Record<string, unknown> | null;
+  config: OpaqueJson | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -146,7 +147,7 @@ export interface GameObjectPayload {
   x?: number;
   y?: number;
   sort_order?: number;
-  config?: Record<string, unknown> | null;
+  config?: OpaqueJson | null;
 }
 
 export interface ChallengeAuthor {

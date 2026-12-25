@@ -79,8 +79,7 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
           { status: 200 },
         ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -107,18 +106,25 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
 
     const wrapper = mount(RoomEditorView, { global: { plugins: [router] } });
     await flushPromises();
+    expect(wrapper.text()).toContain('Challenge authoring is unavailable');
+    const challengePanel = wrapper.get('.challenge-card');
+    expect(challengePanel.text()).toContain('CR-01 pending');
+    expect(challengePanel.find('fieldset[disabled] select').exists()).toBe(true);
+    expect(challengePanel.find('button[type="submit"]').exists()).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
+    await wrapper.get('#room-objects .navigator-add').trigger('click');
 
     // Unsafe script in config is rejected client-side
     await wrapper.find('input[aria-label="Object Name"]').setValue('Bad Door');
     await wrapper.find('textarea[aria-label="Object Config JSON"]').setValue('{"x":"<script>alert(1)</script>"}');
-    await wrapper.find('[data-testid="object-editor-panel"] form').trigger('submit');
+    await wrapper.get('form[aria-label="Object details"]').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('prohibited script');
 
     // Valid object succeeds
     await wrapper.find('input[aria-label="Object Name"]').setValue('North Door');
     await wrapper.find('textarea[aria-label="Object Config JSON"]').setValue('{"locked": true}');
-    await wrapper.find('[data-testid="object-editor-panel"] form').trigger('submit');
+    await wrapper.get('form[aria-label="Object details"]').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('North Door');
   });

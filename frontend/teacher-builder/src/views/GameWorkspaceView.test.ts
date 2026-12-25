@@ -62,7 +62,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
           { status: 200 },
         ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -92,7 +92,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
     expect(wrapper.find('[data-testid="readonly-banner"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="publish-game-btn"]').trigger('click');
-    await wrapper.find('.dialog-box .btn-danger').trigger('click');
+    await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.find('[data-testid="readonly-banner"]').exists()).toBe(true);
@@ -106,7 +106,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
           status: 403,
         }),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }));
 
     const router = createAppRouter(true);
     await router.push('/games/99');
