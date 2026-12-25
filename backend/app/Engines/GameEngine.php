@@ -8,6 +8,7 @@ use App\Enums\GameSessionStatus;
 use App\Models\Game;
 use App\Models\GameSession;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class GameEngine
@@ -45,7 +46,19 @@ class GameEngine
             $session->total_xp = 0;
             $session->started_at = now();
             $session->expires_at = now()->addMinutes(self::DEFAULT_SESSION_LIFETIME_MINUTES);
-            $session->save();
+
+            try {
+                $session->save();
+            } catch (UniqueConstraintViolationException) {
+                /** @var GameSession $concurrentSession */
+                $concurrentSession = GameSession::query()
+                    ->where('user_id', $user->id)
+                    ->where('game_id', $game->id)
+                    ->where('status', GameSessionStatus::ACTIVE->value)
+                    ->firstOrFail();
+
+                return $concurrentSession->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
+            }
 
             return $session->load(['completions', 'inventoryItems', 'unlocks', 'rewardGrants']);
         });
