@@ -108,18 +108,19 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('Challenge authoring is unavailable');
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
+    await wrapper.get('#room-objects .navigator-add').trigger('click');
 
     // Unsafe script in config is rejected client-side
     await wrapper.find('input[aria-label="Object Name"]').setValue('Bad Door');
     await wrapper.find('textarea[aria-label="Object Config JSON"]').setValue('{"x":"<script>alert(1)</script>"}');
-    await wrapper.find('[data-testid="object-editor-panel"] form').trigger('submit');
+    await wrapper.get('form[aria-label="Object details"]').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('prohibited script');
 
     // Valid object succeeds
     await wrapper.find('input[aria-label="Object Name"]').setValue('North Door');
     await wrapper.find('textarea[aria-label="Object Config JSON"]').setValue('{"locked": true}');
-    await wrapper.find('[data-testid="object-editor-panel"] form').trigger('submit');
+    await wrapper.get('form[aria-label="Object details"]').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('North Door');
   });

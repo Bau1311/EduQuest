@@ -26,6 +26,8 @@ const editForm = reactive({ name: '', description: '', layoutText: 'null' });
 const saveMessage = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
+const inspector = ref<'room' | 'object'>('room');
+const objectDirty = ref(false);
 
 function fillRoom(room: Room): void {
   editForm.name = room.name;
@@ -59,6 +61,8 @@ const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate
     Object.assign(editForm, { name: '', description: '', layoutText: 'null' });
     saveMessage.value = saveError.value = null;
     fieldErrors.value = {};
+    inspector.value = 'room';
+    objectDirty.value = false;
   },
 });
 const game = computed(() => accessLost.value ? undefined : data.value?.game);
@@ -140,6 +144,7 @@ function handleSaveRoom(): void {
             <h1>{{ room.name }}</h1>
             <StatusBadge :status="game.status" />
             <span v-if="isDirty" class="editor-dirty" role="status">Unsaved room changes</span>
+            <span v-if="objectDirty" class="editor-dirty" role="status">Unsaved object changes</span>
           </div>
           <p>{{ game.title }}</p>
         </div>
@@ -148,44 +153,40 @@ function handleSaveRoom(): void {
             Back to game workspace
           </RouterLink>
           <button v-if="isDraft" type="submit" form="room-details-form" class="btn-primary"
-            :disabled="!canMutate || !isDirty">
+            :disabled="!canMutate || !isDirty" @click="inspector = 'room'">
             {{ pending === 'save' ? 'Saving…' : 'Save room changes' }}
           </button>
         </div>
       </header>
       <p v-if="!isDraft" class="info-banner">This {{ game.status }} game is read-only. You can inspect the room and its objects.</p>
-      <section class="card">
-        <h2 class="section-header">Room inspector</h2>
+      <GameObjectEditorPanel :key="`${game.id}:${room.id}`" v-model:inspector="inspector"
+        :game-id="game.id" :room-id="room.id" :is-draft="isDraft" :disabled="!canMutate"
+        @dirty-change="objectDirty = $event" @refresh-room="reload">
+        <template #room-inspector>
+          <h2 class="section-header">Room inspector</h2>
 
-        <p v-if="saveMessage" role="status" class="success-banner">{{ saveMessage }}</p>
-        <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
+          <p v-if="saveMessage" role="status" class="success-banner">{{ saveMessage }}</p>
+          <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
 
-        <form id="room-details-form" aria-label="Room details" @submit.prevent="handleSaveRoom">
-          <FormField v-slot="{ input }" label="Room name" :error="fieldErrors.name?.[0]">
-            <input v-bind="input" v-model="editForm.name" type="text" maxlength="255" :readonly="!isDraft || !canMutate" />
-          </FormField>
-          <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
-            <textarea v-bind="input" v-model="editForm.description" rows="3" maxlength="5000" :readonly="!isDraft || !canMutate" />
-          </FormField>
-          <JsonConfigField v-model="editForm.layoutText" label="Layout JSON"
-            help="Use null for no layout, or supply an existing JSON object or array."
-            :error="fieldErrors.layout?.[0]" :readonly="!isDraft || !canMutate" />
-          <div v-if="isDirty" class="actions-row">
-            <p v-if="!isDraft" class="note">Your unsaved room details are retained here for copying.</p>
-            <button type="button" class="btn-secondary" :disabled="pending !== null" @click="discardRoomDraft">
-              Discard room draft
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <GameObjectEditorPanel
-        :key="room.id"
-        :game-id="game.id"
-        :room-id="room.id"
-        :is-draft="isDraft"
-        :disabled="!canMutate"
-      />
+          <form id="room-details-form" aria-label="Room details" @submit.prevent="handleSaveRoom">
+            <FormField v-slot="{ input }" label="Room name" :error="fieldErrors.name?.[0]">
+              <input v-bind="input" v-model="editForm.name" type="text" maxlength="255" :readonly="!isDraft || !canMutate" />
+            </FormField>
+            <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
+              <textarea v-bind="input" v-model="editForm.description" rows="3" maxlength="5000" :readonly="!isDraft || !canMutate" />
+            </FormField>
+            <JsonConfigField v-model="editForm.layoutText" label="Layout JSON"
+              help="Use null for no layout, or supply an existing JSON object or array."
+              :error="fieldErrors.layout?.[0]" :readonly="!isDraft || !canMutate" />
+            <div v-if="isDirty" class="actions-row">
+              <p v-if="!isDraft" class="note">Your unsaved room details are retained here for copying.</p>
+              <button type="button" class="btn-secondary" :disabled="pending !== null" @click="discardRoomDraft">
+                Discard room draft
+              </button>
+            </div>
+          </form>
+        </template>
+      </GameObjectEditorPanel>
 
       <section class="card">
         <h2>Challenges</h2>
@@ -194,14 +195,3 @@ function handleSaveRoom(): void {
     </template>
   </AppLayout>
 </template>
-
-<style scoped>
-.editor-dirty {
-  padding: .2rem .55rem;
-  border-radius: 999px;
-  color: var(--warning-ink);
-  background: var(--warning-soft);
-  font-size: .8rem;
-  font-weight: 650;
-}
-</style>

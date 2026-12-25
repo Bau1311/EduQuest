@@ -177,13 +177,15 @@ it('keeps an object draft when switching objects or deleting the edited object i
     return Response.json({ data: objects, meta: { current_page: 1, last_page: 1, total: 2, per_page: 15 } });
   });
   const { wrapper } = await open('/games/7/rooms/3');
-  const name = wrapper.get('input[aria-label="Object Name"]');
   await wrapper.get('button[aria-label="Edit Door"]').trigger('click');
+  const name = wrapper.get('input[aria-label="Object Name"]');
   await name.setValue('Door draft');
   await wrapper.get('button[aria-label="Edit Key"]').trigger('click');
   await wrapper.get('button[aria-label="Delete Door"]').trigger('click');
+  expect(wrapper.get('[role="dialog"]').text()).toContain('unsaved changes');
+  await wrapper.get('[role="dialog"] .btn-secondary').trigger('click');
   expect((name.element as HTMLInputElement).value).toBe('Door draft');
-  expect(confirm.mock.calls).toHaveLength(2);
+  expect(confirm.mock.calls).toHaveLength(1);
   expect(wrapper.text()).toContain('Key');
   wrapper.unmount();
 });

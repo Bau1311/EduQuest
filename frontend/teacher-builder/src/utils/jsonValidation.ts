@@ -113,5 +113,5 @@ export function validateOpaqueJson(raw: string): JsonValidationResult<OpaqueJson
 }
 
 export function formatOpaqueJson(value: OpaqueJson | null): string {
-  return JSON.stringify(value, null, 2);
+  return JSON.stringify(value ?? null, null, 2);
 }
