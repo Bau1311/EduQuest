@@ -221,6 +221,25 @@ describe('Phase 5.5: GameLauncherOverlay & HudOverlays', () => {
     overlays.destroy();
   });
 
+  it('shows a room closure notice and returns to the game list on request', () => {
+    const container = document.createElement('div');
+    const onExit = vi.fn(() => runtimeState.reset());
+    const overlays = new HudOverlays(container, onExit);
+
+    overlays.showGameUnavailable();
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain('Giảng viên có thể đã đóng phòng để chỉnh sửa');
+    const button = dialog?.querySelector('button');
+    expect(button?.textContent).toBe('Về trang chủ');
+    expect(onExit).not.toHaveBeenCalled();
+
+    button?.click();
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(container.style.display).toBe('none');
+
+    overlays.destroy();
+  });
+
   it('renders Quest Tracker with authoritative solved/pending status and toggles cleanly with Inventory', () => {
     const container = document.createElement('div');
     const overlays = new HudOverlays(container, vi.fn());

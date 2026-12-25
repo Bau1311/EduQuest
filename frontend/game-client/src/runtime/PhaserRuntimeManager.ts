@@ -14,7 +14,11 @@ export class PhaserRuntimeManager {
     return this.activeGameId;
   }
 
-  start(parent: string | HTMLElement, gameId: number, onExitToLauncher?: () => void): void {
+  start(
+    parent: string | HTMLElement,
+    gameId: number,
+    onExitToLauncher?: (reason?: 'game-unavailable') => void,
+  ): void {
     if (this.game !== null) {
       this.destroy();
     }
@@ -27,10 +31,15 @@ export class PhaserRuntimeManager {
       parent.innerHTML = '';
     }
     const config = createGameConfig(parent);
-    this.game = new Phaser.Game(config);
-    this.game.registry.set('gameId', gameId);
-    if (onExitToLauncher && this.game.events) {
-      this.game.events.once('exit-to-launcher', onExitToLauncher);
+    const game = new Phaser.Game(config);
+    this.game = game;
+    game.registry.set('gameId', gameId);
+    if (onExitToLauncher) {
+      game.events.once('exit-to-launcher', (reason?: 'game-unavailable') => {
+        if (this.game === game) {
+          onExitToLauncher(reason);
+        }
+      });
     }
   }
 

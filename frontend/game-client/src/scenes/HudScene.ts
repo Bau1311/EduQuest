@@ -114,14 +114,18 @@ export class HudScene extends Phaser.Scene {
       },
     });
 
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    const cleanup = () => {
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      this.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
+      this.unsubscribe?.();
+      this.unsubscribe = null;
       this.cancelPendingAction();
       this.timerEvent?.remove(false);
       this.timerEvent = null;
       runtimeState.setActionStatus(null);
-      this.unsubscribe?.();
-      this.unsubscribe = null;
-    });
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
   }
 
   private cancelPendingAction(): void {

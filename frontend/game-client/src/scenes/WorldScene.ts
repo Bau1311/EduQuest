@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { InteractiveObject } from '../entities/InteractiveObject';
 import { PlayerController } from '../entities/PlayerController';
+import { gameDataService } from '../services/gameDataService';
 import { runtimeState } from '../services/runtimeState';
 import { InputManager } from '../systems/InputManager';
 import {
@@ -19,6 +20,7 @@ export class WorldScene extends Phaser.Scene {
   private renderedObjects: InteractiveObject[] = [];
   private currentRenderedRoomId: number | null = null;
   private unsubscribeState: (() => void) | null = null;
+  private stopWatchingGame: (() => void) | null = null;
 
   constructor() {
     super({ key: SCENE_KEYS.WORLD });
@@ -26,6 +28,14 @@ export class WorldScene extends Phaser.Scene {
 
   create(): void {
     this.inputManager = new InputManager(this);
+
+    const cleanup = () => {
+      this.events.off(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+      this.events.off(Phaser.Scenes.Events.DESTROY, cleanup);
+      this.cleanup();
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
 
     if (!this.scene.isActive(SCENE_KEYS.HUD)) {
       this.scene.launch(SCENE_KEYS.HUD);
@@ -57,9 +67,12 @@ export class WorldScene extends Phaser.Scene {
       }
     });
 
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.cleanup();
-    });
+    const game = runtimeState.getState().bundle?.game;
+    if (game) {
+      this.stopWatchingGame = gameDataService.watchAvailability(game, () => {
+        this.game.events.emit('exit-to-launcher', 'game-unavailable');
+      });
+    }
   }
 
   update(): void {
@@ -148,6 +161,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private cleanup(): void {
+    this.stopWatchingGame?.();
+    this.stopWatchingGame = null;
     this.unsubscribeState?.();
     this.unsubscribeState = null;
     this.inputManager?.destroy();

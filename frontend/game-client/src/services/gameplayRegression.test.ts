@@ -274,7 +274,10 @@ describe('Phase 10 G3: Gameplay UX & Regression Suite', () => {
     const results = await gameplaySessionService.getResults(700);
     runtimeState.setCompletionResults(results);
 
-    expect(hudContainer.querySelector('[data-testid="session-results"]')).not.toBeNull();
+    const resultsDialog = hudContainer.querySelector('[data-testid="session-results"]');
+    expect(resultsDialog).not.toBeNull();
+    expect(Array.from(resultsDialog!.querySelectorAll('button'), (button) => button.textContent))
+      .toEqual(['Quay lại trang chủ']);
     expect(hudContainer.textContent).toContain('Bio Lab');
     expect(hudContainer.textContent).toContain('150');
     expect(hudContainer.textContent).toContain('1/1');

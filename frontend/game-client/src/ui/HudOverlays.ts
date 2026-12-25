@@ -109,11 +109,11 @@ export class HudOverlays {
     card.appendChild(stats);
 
     const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;gap:0.75rem;margin-top:1rem;';
+    actions.style.marginTop = '1rem';
 
     const exitBtn = document.createElement('button');
     exitBtn.type = 'button';
-    exitBtn.textContent = 'Back to Games';
+    exitBtn.textContent = 'Quay lại trang chủ';
     exitBtn.setAttribute('data-testid', 'results-exit');
     exitBtn.style.cssText =
       'padding:0.5rem 1rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
@@ -122,18 +122,7 @@ export class HudOverlays {
       this.onExitGame();
     });
 
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.textContent = 'Close';
-    closeBtn.setAttribute('data-testid', 'results-close');
-    closeBtn.style.cssText =
-      'padding:0.5rem 1rem;background:#334155;color:#fff;border:none;border-radius:4px;cursor:pointer;';
-    closeBtn.addEventListener('click', () => {
-      runtimeState.setCompletionResults(null);
-    });
-
     actions.appendChild(exitBtn);
-    actions.appendChild(closeBtn);
     card.appendChild(actions);
     this.container.appendChild(card);
   }
@@ -366,7 +355,21 @@ export class HudOverlays {
     }
   }
 
-  private renderNotice(title: string, message: string): void {
+  showGameUnavailable(): void {
+    this.renderNotice(
+      'Phòng chơi hiện không khả dụng',
+      'Giảng viên có thể đã đóng phòng để chỉnh sửa. Hãy quay về trang chủ để xem danh sách trò chơi mới nhất.',
+      'Về trang chủ',
+      this.onExitGame,
+    ).focus();
+  }
+
+  private renderNotice(
+    title: string,
+    message: string,
+    buttonLabel = 'Close',
+    onClose = () => runtimeState.openObjectNotice(null),
+  ): HTMLButtonElement {
     this.container.style.display = 'flex';
     this.container.innerHTML = '';
 
@@ -377,12 +380,13 @@ export class HudOverlays {
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.textContent = 'Close';
+    closeBtn.textContent = buttonLabel;
     closeBtn.style.cssText =
       'margin-top:0.75rem;padding:0.45rem 0.9rem;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;';
-    closeBtn.addEventListener('click', () => runtimeState.openObjectNotice(null));
+    closeBtn.addEventListener('click', onClose);
     card.appendChild(closeBtn);
     this.container.appendChild(card);
+    return closeBtn;
   }
 
   private createCard(titleText: string): HTMLDivElement {

@@ -12,6 +12,8 @@ import type {
   RoomData,
 } from '../types/api';
 
+const GAME_AVAILABILITY_CHECK_MS = 5_000;
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -167,6 +169,14 @@ function stripAnySecretFields(challenge: ChallengeStudentData): ChallengeStudent
   };
 }
 
+async function fetchGame(gameId: number, options?: RequestOptions): Promise<GameSummary> {
+  const response = await apiClient.get<ApiResponse<GameSummary>>(`/games/${gameId}`, options);
+  if (!isPlainObject(response) || !isPlainObject(response.data) || typeof response.data.id !== 'number') {
+    throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid game payload.');
+  }
+  return response.data;
+}
+
 export const gameDataService = {
   async listAvailableGames(options?: RequestOptions): Promise<GameSummary[]> {
     const games = await fetchAllPages<GameSummary>('/games', 'games', options);
@@ -174,14 +184,10 @@ export const gameDataService = {
   },
 
   async loadGameBundle(gameId: number, options?: RequestOptions): Promise<LoadedGameBundle> {
-    const [gameRes, allRooms] = await Promise.all([
-      apiClient.get<ApiResponse<GameSummary>>(`/games/${gameId}`, options),
+    const [game, allRooms] = await Promise.all([
+      fetchGame(gameId, options),
       fetchAllPages<RoomData>(`/games/${gameId}/rooms`, 'rooms', options),
     ]);
-
-    if (!isPlainObject(gameRes) || !isPlainObject(gameRes.data) || typeof gameRes.data.id !== 'number') {
-      throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid game or room payload.');
-    }
 
     const sortedRooms = [...allRooms].sort((a, b) => a.sort_order - b.sort_order);
 
@@ -210,8 +216,38 @@ export const gameDataService = {
     );
 
     return {
-      game: gameRes.data,
+      game,
       rooms,
+    };
+  },
+
+  watchAvailability(game: GameSummary, onUnavailable: () => void): () => void {
+    const controller = new AbortController();
+
+    async function check(): Promise<void> {
+      let unavailable: boolean;
+      try {
+        const latest = await fetchGame(game.id, { signal: controller.signal });
+        unavailable = latest.status !== 'published' || latest.version !== game.version;
+      } catch (error) {
+        // Students get a 403 while the room is unpublished. Retry transient failures.
+        unavailable = error instanceof ApiClientError && (error.status === 403 || error.status === 404);
+      }
+
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (unavailable) {
+        onUnavailable();
+        return;
+      }
+      timer = setTimeout(check, GAME_AVAILABILITY_CHECK_MS);
+    }
+
+    let timer = setTimeout(check, GAME_AVAILABILITY_CHECK_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
     };
   },
 };
