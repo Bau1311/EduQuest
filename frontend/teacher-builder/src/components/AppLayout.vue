@@ -16,6 +16,7 @@ const menuButton = ref<HTMLButtonElement | null>(null);
 const sections = [
   { name: 'home', label: vi.nav.overview, icon: 'overview', routes: ['home'] },
   { name: 'courses', label: vi.nav.courses, icon: 'courses', routes: ['courses', 'course-detail'] },
+  { name: 'templates', label: 'Thư viện mẫu', icon: 'draft', routes: ['templates'] },
   { name: 'games', label: vi.nav.games, icon: 'games', routes: ['games', 'game-workspace', 'room-editor', 'game-preview'] },
 ] as const;
 const currentSection = computed(() => sections.find((section) =>

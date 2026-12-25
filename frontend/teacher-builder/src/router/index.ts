@@ -6,6 +6,7 @@ import type { UserRole } from '../types/api';
 import CourseDetailView from '../views/CourseDetailView.vue';
 import DashboardView from '../views/DashboardView.vue';
 import GamePreviewView from '../views/GamePreviewView.vue';
+import GameTemplateLibraryView from '../views/GameTemplateLibraryView.vue';
 import GameCatalogView from '../views/GameCatalogView.vue';
 import GameWorkspaceView from '../views/GameWorkspaceView.vue';
 import LoginView from '../views/LoginView.vue';
@@ -35,6 +36,12 @@ const routes: RouteRecordRaw[] = [
     path: '/courses/:courseId',
     name: 'course-detail',
     component: CourseDetailView,
+    meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
+  },
+  {
+    path: '/templates',
+    name: 'templates',
+    component: GameTemplateLibraryView,
     meta: { requiresAuth: true, roles: ['teacher', 'admin'] satisfies UserRole[] },
   },
   {
