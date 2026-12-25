@@ -4,6 +4,7 @@ import type {
   AuthUser,
   LoginPayload,
   LoginResponseData,
+  RequestOptions,
 } from '../types/api';
 
 const API_BASE_URL =
@@ -20,6 +21,10 @@ export class ApiClientError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof ApiClientError && err.code === 'REQUEST_ABORTED';
 }
 
 export class ApiClient {
@@ -43,7 +48,12 @@ export class ApiClient {
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
+    options?: RequestOptions,
   ): Promise<T> {
+    if (options?.signal?.aborted) {
+      throw new ApiClientError(0, 'REQUEST_ABORTED', 'The request was cancelled.');
+    }
+
     const headers: Record<string, string> = {
       Accept: 'application/json',
     };
@@ -58,7 +68,23 @@ export class ApiClient {
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+    let timedOut = false;
+    let callerAborted = false;
+
+    const onCallerAbort = (): void => {
+      callerAborted = true;
+      controller.abort();
+    };
+
+    if (options?.signal) {
+      options.signal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+
+    const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
 
     let response: Response;
     try {
@@ -69,14 +95,17 @@ export class ApiClient {
         signal: controller.signal,
       });
     } catch (err) {
-      clearTimeout(timeoutId);
-      if (err instanceof DOMException && err.name === 'AbortError') {
+      if (callerAborted || options?.signal?.aborted) {
+        throw new ApiClientError(0, 'REQUEST_ABORTED', 'The request was cancelled.');
+      }
+      if (timedOut || (err instanceof DOMException && err.name === 'AbortError')) {
         throw new ApiClientError(408, 'REQUEST_TIMEOUT', 'The server request timed out.');
       }
       throw new ApiClientError(0, 'NETWORK_ERROR', 'Unable to reach the EduQuest server.');
+    } finally {
+      clearTimeout(timeoutId);
+      options?.signal?.removeEventListener('abort', onCallerAbort);
     }
-
-    clearTimeout(timeoutId);
 
     if (!response.ok) {
       let code = 'HTTP_ERROR';
@@ -101,15 +130,19 @@ export class ApiClient {
       throw new ApiClientError(response.status, code, message);
     }
 
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new ApiClientError(500, 'MALFORMED_RESPONSE', 'Invalid JSON response from server.');
+    }
   }
 
-  get<T>(path: string): Promise<T> {
-    return this.request<T>('GET', path);
+  get<T>(path: string, options?: RequestOptions): Promise<T> {
+    return this.request<T>('GET', path, undefined, options);
   }
 
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>('POST', path, body);
+  post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+    return this.request<T>('POST', path, body, options);
   }
 
   login(payload: LoginPayload): Promise<ApiResponse<LoginResponseData>> {
