@@ -2,10 +2,12 @@ import { computed, ref, shallowRef, type ComputedRef } from 'vue';
 import { ApiClientError } from '../api/client';
 import { objectsApi } from '../api/objects';
 import { moveSibling } from '../api/reorder';
-import type { GameObject, GameObjectPayload } from '../types/api';
+import type { GameObject, GameObjectPayload, GameObjectType } from '../types/api';
 import { vi } from '../i18n';
 import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
+import { ROOM_PALETTE_ITEMS } from '../utils/objectPalette';
 import { OBJECT_COORDINATE_MAX, OBJECT_COORDINATE_MIN, type ObjectDraft } from '../utils/objectPresentation';
+import { toObjectSnapshot, useCanvasHistory } from './useCanvasHistory';
 import { requestMessage, useResourceRequest, validationErrors } from './useResourceRequest';
 import { useUnsavedGuard } from './useUnsavedGuard';
 
@@ -50,6 +52,10 @@ export function useRoomObjects(
   const error = ref<string | null>(null);
   const listFeedback = ref<string | null>(null);
   const success = ref<string | null>(null);
+  const pendingPositions = ref<Record<number, { x: number; y: number }>>({});
+  const canvasSaveStatus = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const canvasSaveError = ref<string | null>(null);
+  const history = useCanvasHistory();
   const isDirty = computed(() => mode.value !== null &&
     (Object.keys(original.value) as (keyof ObjectDraft)[]).some((key) => draft.value[key] !== original.value[key]));
   useUnsavedGuard(isDirty);
@@ -78,9 +84,18 @@ export function useRoomObjects(
       fill(null);
       deleteId.value = null;
       listFeedback.value = null;
+      pendingPositions.value = {};
+      canvasSaveStatus.value = 'idle';
+      canvasSaveError.value = null;
+      history.clear();
     },
   });
   const objects = computed(() => accessLost.value ? [] : data.value ?? []);
+  const canvasObjects = computed(() => objects.value.map((item) => {
+    const override = pendingPositions.value[item.id];
+    return override ? { ...item, x: override.x, y: override.y } : item;
+  }));
+  const hasPendingPositions = computed(() => Object.keys(pendingPositions.value).length > 0);
   const selected = computed(() => objects.value.find((item) => item.id === editingId.value));
   const deleteTarget = computed(() => objects.value.find((item) => item.id === deleteId.value));
   const canInspect = computed(() => data.value !== null && !accessLost.value && !loading.value && !pending.value);
@@ -164,7 +179,7 @@ export function useRoomObjects(
     ), ({ items, changed }) => {
       data.value = items;
       reconcileSelection(items);
-      if (changed) listFeedback.value = 'The object order changed. Review the list and try the move again.';
+      if (changed) listFeedback.value = 'Thứ tự vật thể vừa thay đổi. Vui lòng kiểm tra lại và thử lại.';
     }, (reason) => fail(reason, vi.objectEditor.unableToReorder, listFeedback), true);
   }
 
@@ -186,14 +201,173 @@ export function useRoomObjects(
     });
   }
 
+  function previewMove(id: number, pos: { x: number; y: number }): void {
+    if (!canEdit.value) return;
+    pendingPositions.value = { ...pendingPositions.value, [id]: pos };
+    if (editingId.value === id && mode.value === 'edit') {
+      draft.value.x = pos.x;
+      draft.value.y = pos.y;
+    }
+  }
+
+  function clearPendingPosition(id: number): void {
+    if (!(id in pendingPositions.value)) return;
+    const next = { ...pendingPositions.value };
+    delete next[id];
+    pendingPositions.value = next;
+  }
+
+  function persistPosition(
+    id: number,
+    pos: { x: number; y: number },
+    recordHistoryFrom?: { x: number; y: number },
+  ): void {
+    if (!canEdit.value) return;
+    if (recordHistoryFrom) {
+      history.record({ kind: 'move', objectId: id, before: recordHistoryFrom, after: pos });
+    }
+    pendingPositions.value = { ...pendingPositions.value, [id]: pos };
+    canvasSaveStatus.value = 'saving';
+    canvasSaveError.value = null;
+
+    void mutate('save', async ({ identity }) => {
+      const { data: saved } = await objectsApi.update(identity, id, { x: pos.x, y: pos.y });
+      if (saved.room_id !== identity || saved.id !== id) {
+        throw new Error('Unexpected saved object identity');
+      }
+      return saved;
+    }, (saved, snapshot) => {
+      clearPendingPosition(id);
+      data.value = snapshot.map((item) => item.id === saved.id ? saved : item);
+      if (editingId.value === saved.id && mode.value === 'edit') {
+        fill('edit', saved);
+      }
+      canvasSaveStatus.value = 'saved';
+    }, (reason) => {
+      canvasSaveStatus.value = 'error';
+      canvasSaveError.value = requestMessage(reason, 'Lưu thất bại. Thay đổi cục bộ vẫn được giữ lại.');
+    });
+  }
+
+  function commitMove(id: number, before: { x: number; y: number }, after: { x: number; y: number }): void {
+    persistPosition(id, after, before);
+  }
+
+  function retryPendingSaves(): void {
+    const entries = Object.entries(pendingPositions.value);
+    if (!entries.length) return;
+    const [rawId, pos] = entries[0]!;
+    persistPosition(Number(rawId), pos);
+  }
+
+  function createObjectAt(type: GameObjectType, pos: { x: number; y: number }): void {
+    if (!canEdit.value) return;
+    const template = ROOM_PALETTE_ITEMS.find((item) => item.type === type);
+    const payload: GameObjectPayload = {
+      type,
+      name: template?.defaultName ?? 'Vật thể mới',
+      x: Math.round(pos.x),
+      y: Math.round(pos.y),
+      config: template?.defaultConfig ?? null,
+    };
+    canvasSaveStatus.value = 'saving';
+    canvasSaveError.value = null;
+    void mutate('save', async ({ identity }) => {
+      const { data: saved } = await objectsApi.create(identity, payload);
+      if (saved.room_id !== identity) throw new Error('Unexpected saved object identity');
+      return saved;
+    }, (saved, snapshot) => {
+      data.value = [...snapshot, saved].sort((a, b) => a.sort_order - b.sort_order);
+      history.record({ kind: 'create', objectId: saved.id, snapshot: toObjectSnapshot(saved) });
+      fill('edit', saved);
+      canvasSaveStatus.value = 'saved';
+    }, (reason) => {
+      canvasSaveStatus.value = 'error';
+      canvasSaveError.value = requestMessage(reason, vi.objectEditor.unableToSave);
+    });
+  }
+
+  function duplicateObject(id: number): void {
+    const source = objects.value.find((item) => item.id === id);
+    if (!canEdit.value || !source) return;
+    const pos = pendingPositions.value[id] ?? { x: source.x, y: source.y };
+    const payload: GameObjectPayload = {
+      type: source.type,
+      name: `${source.name} (Bản sao)`,
+      x: pos.x + 24,
+      y: pos.y + 24,
+      config: source.config ?? null,
+    };
+    canvasSaveStatus.value = 'saving';
+    canvasSaveError.value = null;
+    void mutate('save', async ({ identity }) => {
+      const { data: saved } = await objectsApi.create(identity, payload);
+      if (saved.room_id !== identity) throw new Error('Unexpected saved object identity');
+      return saved;
+    }, (saved, snapshot) => {
+      data.value = [...snapshot, saved].sort((a, b) => a.sort_order - b.sort_order);
+      history.record({ kind: 'create', objectId: saved.id, snapshot: toObjectSnapshot(saved) });
+      fill('edit', saved);
+      canvasSaveStatus.value = 'saved';
+    }, (reason) => {
+      canvasSaveStatus.value = 'error';
+      canvasSaveError.value = requestMessage(reason, vi.objectEditor.unableToSave);
+    });
+  }
+
+  function applyHistory(direction: 'undo' | 'redo'): void {
+    if (!canEdit.value) return;
+    const entry = direction === 'undo' ? history.popUndo() : history.popRedo();
+    if (!entry) return;
+
+    if (entry.kind === 'move') {
+      const targetPos = direction === 'undo' ? entry.before : entry.after;
+      persistPosition(entry.objectId, targetPos);
+      return;
+    }
+
+    const shouldCreate = (entry.kind === 'create' && direction === 'redo') ||
+      (entry.kind === 'delete' && direction === 'undo');
+    if (shouldCreate) {
+      canvasSaveStatus.value = 'saving';
+      void mutate('save', async ({ identity }) => {
+        const { data: saved } = await objectsApi.create(identity, entry.snapshot);
+        return saved;
+      }, (saved, snapshot) => {
+        history.replaceObjectId(entry.objectId, saved.id);
+        data.value = [...snapshot, saved].sort((a, b) => a.sort_order - b.sort_order);
+        fill('edit', saved);
+        canvasSaveStatus.value = 'saved';
+      }, (reason) => {
+        canvasSaveStatus.value = 'error';
+        canvasSaveError.value = requestMessage(reason, vi.objectEditor.unableToSave);
+      });
+    } else {
+      canvasSaveStatus.value = 'saving';
+      void mutate('delete', ({ identity }) => objectsApi.remove(identity, entry.objectId), (_, snapshot) => {
+        clearPendingPosition(entry.objectId);
+        data.value = snapshot.filter((item) => item.id !== entry.objectId);
+        if (editingId.value === entry.objectId) fill(null);
+        canvasSaveStatus.value = 'saved';
+      }, (reason) => {
+        canvasSaveStatus.value = 'error';
+        canvasSaveError.value = requestMessage(reason, vi.objectEditor.unableToDelete);
+      });
+    }
+  }
+
   function clearDraft(): void {
     if (!pending.value) fill(null);
   }
 
   return {
-    objects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
+    objects, canvasObjects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
     canInspect, canEdit, accessLost, loading, loadError, pending, reload,
     selectObject, addObject, saveObject, moveObject, clearDraft,
+    previewMove, commitMove, retryPendingSaves, createObjectAt, duplicateObject,
+    undo: () => applyHistory('undo'), redo: () => applyHistory('redo'),
+    canUndo: history.canUndo, canRedo: history.canRedo,
+    canvasSaveStatus, canvasSaveError, hasPendingPositions,
     deleteTarget, requestDelete, deleteObject, cancelDelete: () => { deleteId.value = null; },
   };
 }

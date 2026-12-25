@@ -1,35 +1,96 @@
 // @vitest-environment happy-dom
 import { mount } from '@vue/test-utils';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { PositionedObject } from '../utils/objectPresentation';
 import RoomCanvas from './RoomCanvas.vue';
 
 const object = (id: number, x: number, y: number): PositionedObject =>
   ({ id, name: `Object ${id}`, type: 'key', x, y });
 
-it('keeps boundary markers finite and reports coordinates it cannot plot', () => {
-  const wrapper = mount(RoomCanvas, {
-    props: {
-      objects: [object(1, -1e308, 1e308), object(2, 1e308, -1e308), object(3, NaN, 1)],
-      selectedId: 1,
-    },
-  });
-  const markers = wrapper.findAll('.object-marker');
-  expect(markers).toHaveLength(2);
-  expect(markers[0]!.attributes('style')).toContain('left: 0%');
-  expect(markers[1]!.attributes('style')).toContain('left: 100%');
-  expect(markers[0]!.attributes('aria-pressed')).toBe('true');
-  expect(wrapper.text()).toContain('1 vật thể chưa có tọa độ hợp lệ.');
-});
+describe('Phase 2: RoomCanvas', () => {
+  it('places objects using top-left 1:1 room coordinates and reports invalid/out-of-bounds without mutating', () => {
+    const wrapper = mount(RoomCanvas, {
+      props: {
+        objects: [object(1, 120, 240), object(2, 1200, 100), object(3, NaN, 1)],
+        layout: { width: 960, height: 540 },
+        selectedId: 1,
+      },
+    });
+    const nodes = wrapper.findAll('.room-object-node');
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]!.attributes('style')).toContain('left: 120px');
+    expect(nodes[0]!.attributes('style')).toContain('top: 240px');
+    expect(nodes[0]!.attributes('aria-pressed')).toBe('true');
 
-it('limits markers for a large collection while retaining the controls for every grouped object', async () => {
-  const objects = Array.from({ length: 620 }, (_, index) => object(index + 1, index, 0));
-  const wrapper = mount(RoomCanvas, { props: { objects, selectedId: 620 } });
-  expect(wrapper.findAll('.object-marker').length).toBeLessThan(50);
-  expect(wrapper.get('.plot-selection').text()).toContain('Object 620');
-  expect(wrapper.get('.position-group').text()).toContain('vật thể gần nhau');
-  const selected = wrapper.get('.position-option[aria-pressed="true"]');
-  await selected.trigger('click');
-  expect(wrapper.emitted('select')).toEqual([[620]]);
-  expect(wrapper.text()).toContain('620 vật thể đã hiển thị');
+    // Legacy out-of-bounds object keeps exact (1200, 100) and shows warning
+    expect(nodes[1]!.attributes('style')).toContain('left: 1200px');
+    expect(nodes[1]!.attributes('style')).toContain('top: 100px');
+    expect(nodes[1]!.classes()).toContain('is-out-of-bounds');
+    expect(wrapper.text()).toContain('1 vật thể chưa có tọa độ hợp lệ.');
+    expect(wrapper.text()).toContain('1 vật thể đang nằm ngoài khung phòng (960 × 540)');
+  });
+
+  it('supports zoom, pan, grid snap, and drop creation without inverting Y', async () => {
+    const wrapper = mount(RoomCanvas, {
+      props: {
+        objects: [object(1, 96, 96)],
+        layout: { width: 960, height: 540 },
+        selectedId: 1,
+        canEdit: true,
+      },
+    });
+
+    // Zoom in updates stage scale
+    await wrapper.get('button[aria-label="Phóng to"]').trigger('click');
+    const stage = wrapper.get('[data-testid="room-canvas-stage"]');
+    expect(stage.attributes('style')).toContain('scale(');
+
+    // Drop from palette emits dropCreate with integer coordinates
+    const viewport = wrapper.get('[data-testid="room-canvas-viewport"]');
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true }) as Event & {
+      clientX: number;
+      clientY: number;
+      dataTransfer: { getData: (type: string) => string };
+    };
+    dropEvent.clientX = 240;
+    dropEvent.clientY = 192;
+    dropEvent.dataTransfer = {
+      getData: (type: string) => (type === 'application/x-eduquest-object-type' ? 'terminal' : ''),
+    };
+    viewport.element.dispatchEvent(dropEvent);
+
+    const emitted = wrapper.emitted('dropCreate');
+    expect(emitted).toHaveLength(1);
+    const [createdType, pos] = emitted![0] as [string, { x: number; y: number }];
+    expect(createdType).toBe('terminal');
+    expect(Number.isInteger(pos.x)).toBe(true);
+    expect(Number.isInteger(pos.y)).toBe(true);
+  });
+
+  it('emits previewMove locally and commitMove once on pointerup', async () => {
+    const wrapper = mount(RoomCanvas, {
+      props: {
+        objects: [object(1, 96, 96)],
+        layout: { width: 960, height: 540 },
+        selectedId: 1,
+        canEdit: true,
+      },
+    });
+
+    const node = wrapper.get('.room-object-node');
+    const viewport = wrapper.get('[data-testid="room-canvas-viewport"]');
+
+    await node.trigger('pointerdown', { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+    await viewport.trigger('pointermove', { clientX: 148, clientY: 148 });
+    await viewport.trigger('pointerup');
+
+    expect(wrapper.emitted('previewMove')?.length).toBeGreaterThanOrEqual(1);
+    const commits = wrapper.emitted('commitMove');
+    expect(commits).toHaveLength(1);
+    const [id, before, after] = commits![0] as [number, { x: number; y: number }, { x: number; y: number }];
+    expect(id).toBe(1);
+    expect(before).toEqual({ x: 96, y: 96 });
+    expect(after.x).toBeGreaterThan(96);
+    expect(after.y).toBeGreaterThan(96);
+  });
 });

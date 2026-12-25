@@ -42,7 +42,7 @@ watch([items, selection], () => {
       </div>
       <p v-else-if="!count" class="empty-state">Phòng này chưa có vật thể nào.</p>
       <div v-else class="preview-room-grid">
-        <RoomCanvas compact :objects="objects" :selected-id="selection" @select="selection = $event" />
+        <RoomCanvas compact :objects="objects" :layout="room.layout" :selected-id="selection" @select="selection = $event" />
         <section class="card preview-object-card" aria-label="Vật thể trong phòng này">
           <h3 class="section-header">Vật thể theo thứ tự phòng</h3>
           <ul class="list-stack preview-object-list">

@@ -75,9 +75,7 @@ it('synchronizes navigator, canvas, and inspector selections without a write, in
   expect((wrapper.get('input[aria-label="Tên vật thể"]').element as HTMLInputElement).value).toBe('Console');
   await wrapper.get('input[aria-label="Tìm vật thể trong phòng"]').setValue('Console');
   expect(wrapper.find('button[aria-label="Chỉnh sửa Key"]').exists()).toBe(false);
-  await wrapper.get('button[aria-label^="2 vật thể tại"]').trigger('click');
-  const keyOption = wrapper.findAll('.position-option').find((button) => button.text().includes('Key'))!;
-  await keyOption.trigger('click');
+  await wrapper.get('button[aria-label^="Key,"]').trigger('click');
   expect(wrapper.get('button[aria-label="Chỉnh sửa Key"]').attributes('aria-pressed')).toBe('true');
   expect(wrapper.get('.plot-selection').text()).toContain('Key');
   expect((wrapper.get('input[aria-label="Tọa độ X"]').element as HTMLInputElement).value).toBe('-10000');

@@ -191,6 +191,7 @@ function handleSaveRoom(): void {
       <p v-if="!isDraft" class="info-banner">{{ tf(vi.roomEditor.readOnlyNotice, { status: vi.status[game.status] ?? game.status }) }}</p>
       <GameObjectEditorPanel :key="`${game.id}:${room.id}`" v-model:inspector="inspector"
         :game-id="game.id" :room-id="room.id" :is-draft="isDraft" :disabled="!canMutate"
+        :layout="room.layout" :challenges="challenges"
         @dirty-change="objectDirty = $event" @objects-change="roomObjects = $event" @refresh-room="reload">
         <template #room-inspector>
           <h2 class="section-header">{{ vi.roomEditor.inspectorHeading }}</h2>

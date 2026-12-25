@@ -3,13 +3,28 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { routeId } from '../composables/useResourceRequest';
 import { useRoomObjects } from '../composables/useRoomObjects';
-import type { GameObject } from '../types/api';
+import type { ChallengeAuthor, GameObject, GameObjectType, OpaqueJson } from '../types/api';
+import { ROOM_PALETTE_ITEMS } from '../utils/objectPalette';
+import AppIcon from './AppIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import ObjectInspector from './ObjectInspector.vue';
 import RoomCanvas from './RoomCanvas.vue';
 import RoomObjectNavigator from './RoomObjectNavigator.vue';
 
-const props = defineProps<{ gameId: number; roomId: number; isDraft: boolean; disabled: boolean }>();
+const props = withDefaults(
+  defineProps<{
+    gameId: number;
+    roomId: number;
+    isDraft: boolean;
+    disabled: boolean;
+    layout?: OpaqueJson | null;
+    challenges?: readonly ChallengeAuthor[];
+  }>(),
+  {
+    layout: null,
+    challenges: () => [],
+  },
+);
 const inspector = defineModel<'room' | 'object'>('inspector', { required: true });
 const emit = defineEmits<{
   dirtyChange: [dirty: boolean];
@@ -23,11 +38,33 @@ const roomId = computed(() =>
 );
 const inspectorPane = ref<HTMLElement | null>(null);
 const {
-  objects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
+  objects, canvasObjects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
   canInspect, canEdit, accessLost, loading, loadError, pending, reload,
   selectObject, addObject, saveObject, moveObject, clearDraft,
+  previewMove, commitMove, retryPendingSaves, createObjectAt, duplicateObject,
+  undo, redo, canUndo, canRedo, canvasSaveStatus, canvasSaveError, hasPendingPositions,
   deleteTarget, requestDelete, deleteObject, cancelDelete,
 } = useRoomObjects(roomId, computed(() => props.isDraft && !props.disabled), () => emit('refreshRoom'));
+
+const linkedChallenges = computed(() => {
+  const id = selected.value?.id;
+  if (!id) return [];
+  return props.challenges.filter((ch) => ch.game_object_id === id);
+});
+
+function handlePaletteDragStart(type: GameObjectType, event: DragEvent): void {
+  if (!canEdit.value) return;
+  event.dataTransfer?.setData('application/x-eduquest-object-type', type);
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'copy';
+  }
+}
+
+function handleDropCreate(type: GameObjectType, pos: { x: number; y: number }): void {
+  if (!canEdit.value) return;
+  inspector.value = 'object';
+  createObjectAt(type, pos);
+}
 
 watch(isDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true });
 watch(objects, (next) => emit('objectsChange', next), { immediate: true });
@@ -70,8 +107,34 @@ const deleteMessage = computed(() => {
         @select="handleSelect" @add="handleAdd" @move="moveObject" @delete="requestDelete" @retry="reload" />
 
       <div id="room-canvas" tabindex="-1" class="canvas-pane">
+        <section v-if="isDraft && canEdit" class="card palette-bar" aria-label="Thư viện vật thể">
+          <div class="palette-head">
+            <strong>Thư viện vật thể</strong>
+            <span class="meta-text">Kéo vật thể vào phòng hoặc bấm để thêm nhanh</span>
+          </div>
+          <div class="palette-items">
+            <button
+              v-for="item in ROOM_PALETTE_ITEMS"
+              :key="item.type"
+              type="button"
+              class="palette-chip"
+              draggable="true"
+              :aria-label="`Kéo hoặc thêm ${item.label}`"
+              @dragstart="handlePaletteDragStart(item.type, $event)"
+              @click="handleDropCreate(item.type, { x: 160, y: 160 })"
+            >
+              <AppIcon :name="item.type" />
+              <span>{{ item.label }}</span>
+            </button>
+          </div>
+        </section>
+
         <RoomCanvas v-if="!accessLost && (!loading || objects.length) && (!loadError || objects.length)"
-          :objects="objects" :selected-id="selected?.id ?? null" :disabled="!canInspect" @select="handleSelect" />
+          :objects="canvasObjects" :selected-id="selected?.id ?? null" :layout="layout"
+          :disabled="!canInspect" :can-edit="canEdit" :can-undo="canUndo" :can-redo="canRedo"
+          :save-status="canvasSaveStatus" :save-error="canvasSaveError" :has-pending-save="hasPendingPositions"
+          @select="handleSelect" @preview-move="previewMove" @commit-move="commitMove"
+          @drop-create="handleDropCreate" @undo="undo" @redo="redo" @save="retryPendingSaves" />
         <section v-else class="card" aria-label="Vị trí vật thể trong phòng">
           <h2>Vị trí vật thể</h2>
           <p class="empty-state" :role="loading ? 'status' : undefined">
@@ -90,9 +153,10 @@ const deleteMessage = computed(() => {
           <slot name="room-inspector" />
         </div>
         <ObjectInspector v-if="mode && !accessLost" v-show="inspector === 'object'"
-          v-model="draft" :mode="mode" :selected="selected" :dirty="isDirty"
+          v-model="draft" :mode="mode" :selected="selected" :linked-challenges="linkedChallenges" :dirty="isDirty"
           :readonly="!canEdit || (mode === 'edit' && !selected)" :pending="pending === 'save'"
-          :fields="fields" :error="error" :success="success" @save="saveObject" @cancel="clearDraft" />
+          :fields="fields" :error="error" :success="success" @save="saveObject" @cancel="clearDraft"
+          @duplicate="selected && duplicateObject(selected.id)" @delete="selected && requestDelete(selected.id)" />
       </section>
     </div>
 
@@ -135,6 +199,24 @@ const deleteMessage = computed(() => {
   background: var(--surface);
 }
 .workspace-jumps { display: none; }
+.palette-bar { padding: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
+.palette-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem; margin-bottom: .45rem; }
+.palette-items { display: flex; flex-wrap: wrap; gap: .35rem; }
+.palette-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .32rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: grab;
+}
+.palette-chip:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-hover); }
+.palette-chip:active { cursor: grabbing; }
 @media (max-width: 1160px) {
   .visual-workspace { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .workspace-jumps { display: flex; }
