@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import type { GameObjectType, OpaqueJson } from '../types/api';
+import { getObjectPresetById } from '../catalog/objectLibrary';
 import { coordinatesText, OBJECT_TYPE_LABELS, type PositionedObject } from '../utils/objectPresentation';
 import {
   computeFitTransform,
@@ -48,6 +49,7 @@ const emit = defineEmits<{
   previewMove: [id: number, pos: { x: number; y: number }];
   commitMove: [id: number, before: { x: number; y: number }, after: { x: number; y: number }];
   dropCreate: [type: GameObjectType, pos: { x: number; y: number }];
+  dropPreset: [presetId: string, pos: { x: number; y: number }];
   undo: [];
   redo: [];
   save: [];
@@ -223,8 +225,10 @@ function handleDrop(event: DragEvent): void {
   if (!props.canEdit || props.compact || props.disabled) return;
   event.preventDefault();
 
+  const presetId = event.dataTransfer?.getData('application/x-eduquest-object-preset-id');
   const type = event.dataTransfer?.getData('application/x-eduquest-object-type') as GameObjectType | undefined;
-  if (!type || !(type in OBJECT_TYPE_LABELS)) return;
+  const preset = presetId ? getObjectPresetById(presetId) : undefined;
+  if (!preset && (!type || !(type in OBJECT_TYPE_LABELS))) return;
 
   const el = viewport.value;
   const rect = el?.getBoundingClientRect() ?? { left: 0, top: 0 };
@@ -238,7 +242,11 @@ function handleDrop(event: DragEvent): void {
     panY: panY.value,
   });
   const pos = snapAndClampCoord(raw.x, raw.y, bounds.value, gridSnap.value, snapStep.value);
-  emit('dropCreate', type, pos);
+  if (preset) {
+    emit('dropPreset', preset.id, pos);
+  } else if (type) {
+    emit('dropCreate', type, pos);
+  }
 }
 
 const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`);

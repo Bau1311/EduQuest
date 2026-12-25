@@ -92,8 +92,8 @@ describe('Phase 2: Drag-and-Drop Room Editor Lifecycle', () => {
     expect(firstNode.attributes('style')).toContain('left: 120px');
     expect(firstNode.attributes('style')).toContain('top: 180px');
 
-    // 2. Click palette item adds object via API
-    await wrapper.get('button[aria-label="Kéo hoặc thêm Ghi chú"]').trigger('click');
+    // 2. Click quick-add preset in Object Library adds object via API
+    await wrapper.get('button[aria-label="Thêm nhanh Ghi chú"]').trigger('click');
     await flushPromises();
     expect(wrapper.findAll('.room-object-node')).toHaveLength(2);
 
@@ -103,7 +103,7 @@ describe('Phase 2: Drag-and-Drop Room Editor Lifecycle', () => {
     await dupBtn!.trigger('click');
     await flushPromises();
     expect(wrapper.findAll('.room-object-node')).toHaveLength(3);
-    expect(wrapper.text()).toContain('Ghi chú mới (Bản sao)');
+    expect(wrapper.text()).toContain('Ghi chú (Bản sao)');
 
     // 4. Undo removes duplicated object, Redo brings it back
     const undoBtn = wrapper.findAll('button').find((b) => b.text() === 'Hoàn tác');
@@ -245,6 +245,36 @@ describe('Phase 2: Drag-and-Drop Room Editor Lifecycle', () => {
     await redoBtn.trigger('click');
     await flushPromises();
     expect({ x: objects.find((o) => o.id === 11)!.x, y: objects.find((o) => o.id === 11)!.y }).toEqual(posAfterB);
+
+    // 5. Drag preset from Object Library onto RoomCanvas preserves config and supports Undo/Redo
+    const viewportEl = viewport.element as HTMLElement;
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true }) as Event & {
+      clientX: number;
+      clientY: number;
+      dataTransfer: { getData: (type: string) => string };
+    };
+    dropEvent.clientX = 240;
+    dropEvent.clientY = 200;
+    dropEvent.dataTransfer = {
+      getData: (type: string) =>
+        type === 'application/x-eduquest-object-preset-id' ? 'door-locked' : '',
+    };
+    viewportEl.dispatchEvent(dropEvent);
+    await flushPromises();
+
+    const createdDoor = objects.find((o) => o.name === 'Cửa khóa');
+    expect(createdDoor).toBeDefined();
+    expect(createdDoor).toMatchObject({ type: 'door', config: { consumes_item: true } });
+    // Existing object Far Key is not altered
+    expect(objects.find((o) => o.id === 11)).toMatchObject(posAfterB);
+
+    await undoBtn.trigger('click');
+    await flushPromises();
+    expect(objects.some((o) => o.name === 'Cửa khóa')).toBe(false);
+
+    await redoBtn.trigger('click');
+    await flushPromises();
+    expect(objects.some((o) => o.name === 'Cửa khóa')).toBe(true);
 
     wrapper.unmount();
   });

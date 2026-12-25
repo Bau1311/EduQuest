@@ -3,12 +3,12 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { routeId } from '../composables/useResourceRequest';
 import { useRoomObjects } from '../composables/useRoomObjects';
+import { getObjectPresetById, type ObjectPreset } from '../catalog/objectLibrary';
 import type { ChallengeAuthor, GameObject, GameObjectType, OpaqueJson } from '../types/api';
-import { ROOM_PALETTE_ITEMS } from '../utils/objectPalette';
 import { getRoomDimensions } from '../utils/roomCanvasCoords';
-import AppIcon from './AppIcon.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import ObjectInspector from './ObjectInspector.vue';
+import ObjectLibraryPanel from './ObjectLibraryPanel.vue';
 import RoomCanvas from './RoomCanvas.vue';
 import RoomObjectNavigator from './RoomObjectNavigator.vue';
 
@@ -42,7 +42,7 @@ const {
   objects, canvasObjects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
   canInspect, canEdit, accessLost, loading, loadError, pending, reload,
   selectObject, addObject, saveObject, moveObject, clearDraft,
-  previewMove, commitMove, retryPendingSaves, createObjectAt, duplicateObject,
+  previewMove, commitMove, retryPendingSaves, createObjectAt, createObjectFromPreset, duplicateObject,
   undo, redo, canUndo, canRedo, canvasSaveStatus, canvasSaveError, hasPendingPositions,
   deleteTarget, requestDelete, deleteObject, cancelDelete,
 } = useRoomObjects(
@@ -58,18 +58,37 @@ const linkedChallenges = computed(() => {
   return props.challenges.filter((ch) => ch.game_object_id === id);
 });
 
-function handlePaletteDragStart(type: GameObjectType, event: DragEvent): void {
+function handlePresetDragStart(preset: ObjectPreset, event: DragEvent): void {
   if (!canEdit.value) return;
-  event.dataTransfer?.setData('application/x-eduquest-object-type', type);
+  event.dataTransfer?.setData('application/x-eduquest-object-preset-id', preset.id);
+  event.dataTransfer?.setData('application/x-eduquest-object-type', preset.type);
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'copy';
   }
+}
+
+function handleQuickAddPreset(preset: ObjectPreset): void {
+  if (!canEdit.value) return;
+  const bounds = getRoomDimensions(props.layout);
+  const offset = (objects.value.length % 6) * 24;
+  const x = Math.min(bounds.width, 160 + offset);
+  const y = Math.min(bounds.height, 160 + offset);
+  inspector.value = 'object';
+  createObjectFromPreset(preset, { x, y });
 }
 
 function handleDropCreate(type: GameObjectType, pos: { x: number; y: number }): void {
   if (!canEdit.value) return;
   inspector.value = 'object';
   createObjectAt(type, pos);
+}
+
+function handleDropPreset(presetId: string, pos: { x: number; y: number }): void {
+  if (!canEdit.value) return;
+  const preset = getObjectPresetById(presetId);
+  if (!preset) return;
+  inspector.value = 'object';
+  createObjectFromPreset(preset, pos);
 }
 
 watch(isDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true });
@@ -113,34 +132,20 @@ const deleteMessage = computed(() => {
         @select="handleSelect" @add="handleAdd" @move="moveObject" @delete="requestDelete" @retry="reload" />
 
       <div id="room-canvas" tabindex="-1" class="canvas-pane">
-        <section v-if="isDraft && canEdit" class="card palette-bar" aria-label="Thư viện vật thể">
-          <div class="palette-head">
-            <strong>Thư viện vật thể</strong>
-            <span class="meta-text">Kéo vật thể vào phòng hoặc bấm để thêm nhanh</span>
-          </div>
-          <div class="palette-items">
-            <button
-              v-for="item in ROOM_PALETTE_ITEMS"
-              :key="item.type"
-              type="button"
-              class="palette-chip"
-              draggable="true"
-              :aria-label="`Kéo hoặc thêm ${item.label}`"
-              @dragstart="handlePaletteDragStart(item.type, $event)"
-              @click="handleDropCreate(item.type, { x: 160, y: 160 })"
-            >
-              <AppIcon :name="item.type" />
-              <span>{{ item.label }}</span>
-            </button>
-          </div>
-        </section>
+        <ObjectLibraryPanel
+          v-if="isDraft && canEdit"
+          :disabled="!canEdit"
+          @add-preset="handleQuickAddPreset"
+          @drag-start-preset="handlePresetDragStart"
+        />
 
         <RoomCanvas v-if="!accessLost && (!loading || objects.length) && (!loadError || objects.length)"
           :objects="canvasObjects" :selected-id="selected?.id ?? null" :layout="layout"
           :disabled="!canInspect" :can-edit="canEdit" :can-undo="canUndo" :can-redo="canRedo"
           :save-status="canvasSaveStatus" :save-error="canvasSaveError" :has-pending-save="hasPendingPositions"
           @select="handleSelect" @preview-move="previewMove" @commit-move="commitMove"
-          @drop-create="handleDropCreate" @undo="undo" @redo="redo" @save="retryPendingSaves" />
+          @drop-create="handleDropCreate" @drop-preset="handleDropPreset"
+          @undo="undo" @redo="redo" @save="retryPendingSaves" />
         <section v-else class="card" aria-label="Vị trí vật thể trong phòng">
           <h2>Vị trí vật thể</h2>
           <p class="empty-state" :role="loading ? 'status' : undefined">

@@ -4,6 +4,7 @@ import { objectsApi } from '../api/objects';
 import { moveSibling } from '../api/reorder';
 import type { GameObject, GameObjectPayload, GameObjectType } from '../types/api';
 import { vi } from '../i18n';
+import { clonePresetConfig, type ObjectPreset } from '../catalog/objectLibrary';
 import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
 import { ROOM_PALETTE_ITEMS } from '../utils/objectPalette';
 import { OBJECT_COORDINATE_MAX, OBJECT_COORDINATE_MIN, type ObjectDraft } from '../utils/objectPresentation';
@@ -266,6 +267,34 @@ export function useRoomObjects(
     persistPosition(Number(rawId), pos);
   }
 
+  function createObjectFromPreset(preset: ObjectPreset, pos: { x: number; y: number }): void {
+    if (!canEdit.value) return;
+    const bounds = roomBounds?.value ?? { width: DEFAULT_ROOM_WIDTH, height: DEFAULT_ROOM_HEIGHT };
+    const clamped = snapAndClampCoord(pos.x, pos.y, bounds, false);
+    const payload: GameObjectPayload = {
+      type: preset.type,
+      name: preset.name,
+      x: clamped.x,
+      y: clamped.y,
+      config: clonePresetConfig(preset.defaultConfig),
+    };
+    canvasSaveStatus.value = 'saving';
+    canvasSaveError.value = null;
+    void mutate('save', async ({ identity }) => {
+      const { data: saved } = await objectsApi.create(identity, payload);
+      if (saved.room_id !== identity) throw new Error('Unexpected saved object identity');
+      return saved;
+    }, (saved, snapshot) => {
+      data.value = [...snapshot, saved].sort((a, b) => a.sort_order - b.sort_order);
+      history.record({ kind: 'create', objectId: saved.id, snapshot: toObjectSnapshot(saved) });
+      fill('edit', saved);
+      canvasSaveStatus.value = 'saved';
+    }, (reason) => {
+      canvasSaveStatus.value = 'error';
+      canvasSaveError.value = requestMessage(reason, vi.objectEditor.unableToSave);
+    });
+  }
+
   function createObjectAt(type: GameObjectType, pos: { x: number; y: number }): void {
     if (!canEdit.value) return;
     const template = ROOM_PALETTE_ITEMS.find((item) => item.type === type);
@@ -374,7 +403,7 @@ export function useRoomObjects(
     objects, canvasObjects, selected, mode, draft, isDirty, fields, error, success, listFeedback,
     canInspect, canEdit, accessLost, loading, loadError, pending, reload,
     selectObject, addObject, saveObject, moveObject, clearDraft,
-    previewMove, commitMove, retryPendingSaves, createObjectAt, duplicateObject,
+    previewMove, commitMove, retryPendingSaves, createObjectAt, createObjectFromPreset, duplicateObject,
     undo: () => applyHistory('undo'), redo: () => applyHistory('redo'),
     canUndo: history.canUndo, canRedo: history.canRedo,
     canvasSaveStatus, canvasSaveError, hasPendingPositions,
