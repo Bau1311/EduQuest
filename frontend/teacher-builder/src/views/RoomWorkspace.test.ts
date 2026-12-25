@@ -65,30 +65,30 @@ it.each([
   { label: 'unknown nested values', layout: { migration: ['opaque', { options: [1, 2] }] } },
 ])('omits layout from a metadata-only save with $label', async ({ layout }) => {
   const wrapper = await open(layout);
-  const layoutField = wrapper.get('textarea[aria-label="Layout JSON"]');
+  const layoutField = wrapper.get('textarea[aria-label="Cấu hình bố cục (Layout JSON)"]');
   expect((layoutField.element as HTMLTextAreaElement).value).toBe(JSON.stringify(layout, null, 2));
   expect(wrapper.get('.advanced-json').attributes('open')).toBeUndefined();
   await wrapper.get('#room-details-form input').setValue('New name');
-  expect(wrapper.text()).toContain('Unsaved room changes');
+  expect(wrapper.text()).toContain('Phòng có thay đổi chưa lưu');
   await wrapper.get('#room-details-form').trigger('submit');
   await flushPromises();
   expect(payloads).toEqual([{ name: 'New name' }]);
-  expect(wrapper.text()).toContain('Room saved.');
-  expect(wrapper.text()).not.toContain('Unsaved room changes');
+  expect(wrapper.text()).toContain('Đã lưu thông tin phòng.');
+  expect(wrapper.text()).not.toContain('Phòng có thay đổi chưa lưu');
   expect((layoutField.element as HTMLTextAreaElement).value).toBe(JSON.stringify(layout, null, 2));
   wrapper.unmount();
 });
 
 it('opens Advanced on invalid input and sends explicit empty and null layouts separately', async () => {
   const wrapper = await open({ unknown: true });
-  const field = wrapper.get('textarea[aria-label="Layout JSON"]');
+  const field = wrapper.get('textarea[aria-label="Cấu hình bố cục (Layout JSON)"]');
   const form = wrapper.get('#room-details-form');
   await field.setValue('{ bad');
   await form.trigger('submit');
   expect(payloads).toEqual([]);
   expect(wrapper.get('.advanced-json').attributes('open')).toBeDefined();
   expect(field.attributes('aria-invalid')).toBe('true');
-  expect(wrapper.text()).toContain('Invalid JSON syntax.');
+  expect(wrapper.text()).toContain('Cú pháp JSON không hợp lệ.');
   await field.setValue('{}');
   await form.trigger('submit');
   await flushPromises();
@@ -103,12 +103,12 @@ it('uses the API returned empty array after an empty object save without rewriti
   const wrapper = await open(null, (value) =>
     value && Object.keys(value).length === 0 ? [] : value);
   const form = wrapper.get('#room-details-form');
-  const layout = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="Layout JSON"]');
+  const layout = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="Cấu hình bố cục (Layout JSON)"]');
   await layout.setValue('{}');
   await form.trigger('submit');
   await flushPromises();
   expect(layout.element.value).toBe('[]');
-  expect(wrapper.text()).not.toContain('Unsaved room changes');
+  expect(wrapper.text()).not.toContain('Phòng có thay đổi chưa lưu');
 
   await form.get('input').setValue('Updated room');
   await form.trigger('submit');

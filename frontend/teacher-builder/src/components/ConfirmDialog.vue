@@ -76,7 +76,7 @@ function handleKey(event: KeyboardEvent): void {
       <p :id="messageId" class="meta-text">{{ message }}</p>
       <div class="dialog-actions">
         <button ref="cancelButton" type="button" class="btn-secondary" :disabled="busy" @click="emit('cancel')">
-          Cancel
+          Hủy
         </button>
         <button type="button" :class="emphasis === 'primary' ? 'btn-primary' : 'btn-danger'"
           data-testid="dialog-confirm" :disabled="busy" @click="emit('confirm')">

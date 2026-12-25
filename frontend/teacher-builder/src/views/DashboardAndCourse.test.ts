@@ -76,7 +76,7 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
     await flushPromises();
     expect(router.currentRoute.value.name).toBe('courses');
     await wrapper.get('input[type="search"]').setValue('BIO202');
-    await wrapper.get('select[aria-label="Filter by status"]').setValue('archived');
+    await wrapper.get('select[aria-label="Lọc theo trạng thái"]').setValue('archived');
     expect(wrapper.text()).toContain('Biology');
     expect(wrapper.text()).not.toContain('Algorithms');
     wrapper.unmount();
@@ -102,7 +102,7 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
     expect(wrapper.get('[data-testid="stat-courses"]').text()).toBe('6');
     expect(wrapper.findAll('.course-list .catalog-link')).toHaveLength(4);
     expect(wrapper.findAll('.recent-list li strong').map((item) => item.text())).toEqual(['Newest update', 'Older update']);
-    expect(wrapper.get('.recent-list a[href="/games/10"]').text()).toContain('Resume editing');
+    expect(wrapper.get('.recent-list a[href="/games/10"]').text()).toContain('Tiếp tục chỉnh sửa');
     wrapper.unmount();
   });
 
@@ -266,6 +266,6 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
     await wrapper.find('[data-testid="archive-course-btn"]').trigger('click');
     await wrapper.find('.dialog-box .btn-danger').trigger('click');
     await flushPromises();
-    expect(wrapper.text()).toContain('Course archived.');
+    expect(wrapper.text()).toContain('Đã lưu trữ khóa học.');
   });
 });

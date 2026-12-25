@@ -24,47 +24,47 @@ const emit = defineEmits<{ save: []; cancel: [] }>();
   <section aria-labelledby="object-inspector-heading">
     <div class="section-header">
       <div>
-        <h2 id="object-inspector-heading">{{ mode === 'create' ? 'New object' : 'Object inspector' }}</h2>
-        <p v-if="selected" class="meta-text">Saved position · {{ coordinatesText(selected) }}</p>
+        <h2 id="object-inspector-heading">{{ mode === 'create' ? 'Vật thể mới' : 'Chi tiết vật thể' }}</h2>
+        <p v-if="selected" class="meta-text">Vị trí đã lưu · {{ coordinatesText(selected) }}</p>
       </div>
-      <span v-if="dirty" class="editor-dirty" role="status">Unsaved changes</span>
+      <span v-if="dirty" class="editor-dirty" role="status">Có thay đổi chưa lưu</span>
     </div>
     <p v-if="mode === 'edit' && !selected" class="warn-banner" role="status">
-      This object is no longer in the room. Copy your changes or discard the draft.
+      Vật thể này không còn trong phòng. Hãy sao chép nội dung hoặc hủy bản nháp.
     </p>
     <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
     <p v-if="success" class="success-banner" role="status">{{ success }}</p>
 
-    <form aria-label="Object details" novalidate @submit.prevent="emit('save')">
-      <FormField v-slot="{ input }" label="Object name" :error="fields.name?.[0]">
-        <input v-bind="input" v-model="draft.name" type="text" maxlength="255" aria-label="Object Name"
+    <form aria-label="Thông tin vật thể" novalidate @submit.prevent="emit('save')">
+      <FormField v-slot="{ input }" label="Tên vật thể" :error="fields.name?.[0]">
+        <input v-bind="input" v-model="draft.name" type="text" maxlength="255" aria-label="Tên vật thể"
           :readonly="readonly" />
       </FormField>
-      <FormField v-slot="{ input }" label="Object type" :error="fields.type?.[0]">
+      <FormField v-slot="{ input }" label="Loại vật thể" :error="fields.type?.[0]">
         <select v-bind="input" v-model="draft.type" :disabled="readonly">
           <option v-for="(label, key) in OBJECT_TYPE_LABELS" :key="key" :value="key">{{ label }}</option>
         </select>
       </FormField>
       <div class="coordinate-fields">
-        <FormField v-slot="{ input }" label="X" :error="fields.x?.[0]">
-          <input v-bind="input" v-model.number="draft.x" type="number" aria-label="Object X" :readonly="readonly"
+        <FormField v-slot="{ input }" label="Tọa độ X" :error="fields.x?.[0]">
+          <input v-bind="input" v-model.number="draft.x" type="number" aria-label="Tọa độ X" :readonly="readonly"
             :min="OBJECT_COORDINATE_MIN" :max="OBJECT_COORDINATE_MAX" />
         </FormField>
-        <FormField v-slot="{ input }" label="Y" :error="fields.y?.[0]">
-          <input v-bind="input" v-model.number="draft.y" type="number" aria-label="Object Y" :readonly="readonly"
+        <FormField v-slot="{ input }" label="Tọa độ Y" :error="fields.y?.[0]">
+          <input v-bind="input" v-model.number="draft.y" type="number" aria-label="Tọa độ Y" :readonly="readonly"
             :min="OBJECT_COORDINATE_MIN" :max="OBJECT_COORDINATE_MAX" />
         </FormField>
       </div>
-      <JsonConfigField v-model="draft.configText" label="Object Config JSON"
-        help="Use an object, array or null. Maximum 16 KB and 4 nesting levels."
+      <JsonConfigField v-model="draft.configText" label="Cấu hình vật thể (JSON)"
+        help="Dùng đối tượng JSON, mảng hoặc null. Tối đa 16 KB và 4 cấp lồng nhau."
         :error="fields.config?.[0]" :readonly="readonly" />
       <div class="actions-row">
         <button v-if="!readonly || pending" type="submit" class="btn-primary"
           :disabled="pending || (!dirty && mode === 'edit')">
-          {{ pending ? 'Saving…' : mode === 'create' ? 'Create object' : 'Save object' }}
+          {{ pending ? 'Đang lưu…' : mode === 'create' ? 'Tạo vật thể' : 'Lưu vật thể' }}
         </button>
         <button type="button" class="btn-secondary" :disabled="pending" @click="emit('cancel')">
-          {{ dirty ? 'Discard draft' : 'Close inspector' }}
+          {{ dirty ? 'Hủy bản nháp' : 'Đóng chi tiết' }}
         </button>
       </div>
     </form>

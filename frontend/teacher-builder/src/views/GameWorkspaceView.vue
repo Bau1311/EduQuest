@@ -11,6 +11,7 @@ import FormField from '../components/FormField.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
+import { tf, vi } from '../i18n';
 import type { Game } from '../types/api';
 
 const route = useRoute();
@@ -35,8 +36,8 @@ function gameChanged(game: Game): boolean {
 }
 
 const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(gameId, {
-  invalidMessage: 'Invalid game ID.',
-  loadMessage: 'Unable to load game workspace.',
+  invalidMessage: vi.gameWorkspace.invalidId,
+  loadMessage: vi.gameWorkspace.unableToLoad,
   async load(id, signal) {
     const [game, rooms] = await Promise.all([gamesApi.get(id, signal), roomsApi.list(id, signal)]);
     if (game.data.id !== id) throw new Error('Unexpected game identity');
@@ -58,16 +59,16 @@ const isDraft = computed(() => game.value?.status === 'draft');
 const isDirty = computed(() => game.value !== undefined && gameChanged(game.value));
 const hasRoomDraft = computed(() => newRoomName.value !== '' || newRoomDescription.value !== '');
 const lifecycleDrafts = computed(() => [
-  isDirty.value ? 'unsaved game details' : '',
-  hasRoomDraft.value ? 'the new room draft' : '',
+  isDirty.value ? 'thông tin trò chơi chưa lưu' : '',
+  hasRoomDraft.value ? 'bản nháp phòng mới' : '',
 ].filter(Boolean));
-const lifecycleTitle = computed(() => confirmAction.value === 'publish' ? 'Publish game' : 'Archive game');
+const lifecycleTitle = computed(() => confirmAction.value === 'publish' ? vi.gameWorkspace.publishConfirmTitle : vi.gameWorkspace.archiveConfirmTitle);
 const lifecycleMessage = computed(() => {
   const effect = confirmAction.value === 'publish'
-    ? 'Publishing makes this game visible to enrolled students and locks content editing.'
-    : 'Archiving hides this game from new student access.';
+    ? vi.gameWorkspace.publishConfirmMessage
+    : vi.gameWorkspace.archiveConfirmMessage;
   if (!lifecycleDrafts.value.length) return effect;
-  return `${effect}\n\nContinuing will discard ${lifecycleDrafts.value.join(' and ')} only after the action succeeds. Cancel to save or keep editing.`;
+  return `${effect}\n\nNếu tiếp tục, ${lifecycleDrafts.value.join(' và ')} sẽ bị hủy sau khi thao tác thành công. Nhấn Hủy để quay lại lưu hoặc chỉnh sửa tiếp.`;
 });
 useUnsavedGuard(computed(() => isDirty.value || hasRoomDraft.value));
 
@@ -92,9 +93,9 @@ function handleSaveGame(): void {
   }), ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, game: updated };
     fillGame(updated);
-    saveMessage.value = 'Game saved.';
+    saveMessage.value = vi.gameWorkspace.saved;
   }, (error) => {
-    saveError.value = requestMessage(error, 'Unable to save game.');
+    saveError.value = requestMessage(error, vi.gameWorkspace.unableToSave);
     saveFields.value = validationErrors(error);
   });
 }
@@ -110,10 +111,10 @@ function executeLifecycleAction(): void {
     fillGame(updated);
     clearRoomDraft();
     confirmAction.value = null;
-    saveMessage.value = action === 'publish' ? 'Game published.' : 'Game archived.';
+    saveMessage.value = action === 'publish' ? vi.gameWorkspace.publishedSuccess : vi.gameWorkspace.archivedSuccess;
   }, (error) => {
     confirmAction.value = null;
-    saveError.value = requestMessage(error, 'Lifecycle transition failed.');
+    saveError.value = requestMessage(error, 'Không thể thay đổi trạng thái trò chơi.');
   });
 }
 
@@ -122,7 +123,7 @@ function handleCreateRoom(): void {
   roomError.value = null;
   roomFields.value = {};
   if (!newRoomName.value.trim()) {
-    roomFields.value = { name: ['Enter a room name.'] };
+    roomFields.value = { name: [vi.roomEditor.enterRoomName] };
     return;
   }
 
@@ -134,7 +135,7 @@ function handleCreateRoom(): void {
     data.value = { ...snapshot, rooms: [...items, added].sort((a, b) => a.sort_order - b.sort_order) };
     clearRoomDraft();
   }, (error) => {
-    roomError.value = requestMessage(error, 'Unable to create room.');
+    roomError.value = requestMessage(error, vi.gameWorkspace.unableToCreateRoom);
     roomFields.value = validationErrors(error);
   });
 }
@@ -149,22 +150,22 @@ function handleMoveRoom(roomId: number, direction: -1 | 1): void {
     (ids) => roomsApi.reorder(identity, ids),
   ), ({ items, changed }, snapshot) => {
     data.value = { ...snapshot, rooms: items };
-    if (changed) roomError.value = 'The room order changed. Review the list and try the move again.';
+    if (changed) roomError.value = vi.gameWorkspace.reorderConflict;
   }, (error) => {
-    roomError.value = requestMessage(error, 'Failed to reorder rooms.');
+    roomError.value = requestMessage(error, vi.gameWorkspace.unableToReorderRooms);
   }, true);
 }
 
 function handleDeleteRoom(roomId: number): void {
   const room = rooms.value.find((item) => item.id === roomId);
   if (!isDraft.value || !canMutate.value || !room) return;
-  if (!window.confirm(`Delete “${room.name}” and its contents?`)) return;
+  if (!window.confirm(tf(vi.gameWorkspace.deleteRoomTitle, { name: room.name }))) return;
   roomError.value = null;
   roomFields.value = {};
   void mutate('room-delete', ({ identity }) => roomsApi.remove(identity, roomId), (_, snapshot) => {
     data.value = { ...snapshot, rooms: snapshot.rooms.filter((room) => room.id !== roomId) };
   }, (error) => {
-    roomError.value = requestMessage(error, 'Failed to delete room.');
+    roomError.value = requestMessage(error, vi.gameWorkspace.unableToDeleteRoom);
   });
 }
 </script>
@@ -173,16 +174,16 @@ function handleDeleteRoom(roomId: number): void {
   <AppLayout>
     <BreadcrumbNav
       :items="[
-        { label: 'Games', to: '/games' },
-        ...(game ? [{ label: `Course #${game.course_id}`, to: `/courses/${game.course_id}` }] : []),
-        { label: game ? game.title : 'Game Workspace' },
+        { label: vi.nav.games, to: '/games' },
+        ...(game ? [{ label: tf(vi.dashboard.courseLabel, { id: game.course_id }), to: `/courses/${game.course_id}` }] : []),
+        { label: game ? game.title : 'Không gian trò chơi' },
       ]"
     />
 
-    <p v-if="loading" role="status">Loading game workspace...</p>
+    <p v-if="loading" role="status">{{ vi.gameWorkspace.loading }}</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
-      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
+      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">{{ vi.common.retry }}</button>
     </div>
 
     <template v-else-if="game">
@@ -192,32 +193,32 @@ function handleDeleteRoom(roomId: number): void {
             <h1>{{ game.title }}</h1>
             <StatusBadge :status="game.status" />
           </div>
-          <p>Version {{ game.version }}</p>
+          <p>Phiên bản {{ game.version }}</p>
         </div>
         <div class="actions-row">
-          <RouterLink :to="`/games/${game.id}/preview`" class="btn-secondary">Preview structure</RouterLink>
+          <RouterLink :to="`/games/${game.id}/preview`" class="btn-secondary">{{ vi.gameWorkspace.previewBtn }}</RouterLink>
           <button v-if="isDraft" type="button" class="btn-primary" data-testid="publish-game-btn"
             :disabled="!canMutate" @click="confirmAction = 'publish'">
-            Publish game
+            {{ vi.gameWorkspace.publishBtn }}
           </button>
         </div>
       </header>
       <div v-if="!isDraft" class="info-banner" data-testid="readonly-banner">
-        This game is <strong>{{ game.status }}</strong>. Published and archived games cannot be edited directly.
+        Trò chơi đang ở trạng thái <strong>{{ vi.status[game.status] ?? game.status }}</strong>. Trò chơi đã xuất bản hoặc lưu trữ không thể chỉnh sửa trực tiếp.
       </div>
 
       <section class="card">
-        <h2 class="section-header">Game details</h2>
+        <h2 class="section-header">{{ vi.gameWorkspace.detailsHeading }}</h2>
 
         <p v-if="saveMessage" class="success-banner">{{ saveMessage }}</p>
         <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
-        <p v-if="pending === 'publish' || pending === 'archive'" role="status">Updating game status…</p>
+        <p v-if="pending === 'publish' || pending === 'archive'" role="status">Đang cập nhật trạng thái trò chơi…</p>
 
-        <form aria-label="Game details" @submit.prevent="handleSaveGame">
-          <FormField v-slot="{ input }" label="Game title" :error="saveFields.title?.[0]">
+        <form aria-label="Thông tin trò chơi" @submit.prevent="handleSaveGame">
+          <FormField v-slot="{ input }" :label="vi.course.gameTitle" :error="saveFields.title?.[0]">
             <input v-bind="input" v-model="editForm.title" type="text" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
           </FormField>
-          <FormField v-slot="{ input }" label="Description" :error="saveFields.description?.[0]">
+          <FormField v-slot="{ input }" :label="vi.dashboard.description" :error="saveFields.description?.[0]">
             <textarea v-bind="input" v-model="editForm.description" rows="2" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
           </FormField>
           <button
@@ -226,45 +227,45 @@ function handleDeleteRoom(roomId: number): void {
             class="btn-primary"
             :disabled="!canMutate || !isDirty"
           >
-            {{ pending === 'save' ? 'Saving…' : 'Save changes' }}
+            {{ pending === 'save' ? vi.common.saving : vi.gameWorkspace.saveGame }}
           </button>
           <div v-else-if="isDirty" class="actions-row">
-            <p class="note">Your unsaved game details are retained here for copying.</p>
-            <button type="button" class="btn-secondary" @click="discardGameDraft">Discard game draft</button>
+            <p class="note">Thông tin trò chơi chưa lưu vẫn được giữ tại đây để bạn sao chép.</p>
+            <button type="button" class="btn-secondary" @click="discardGameDraft">Hủy bản nháp trò chơi</button>
           </div>
         </form>
       </section>
 
       <section class="card">
         <div class="section-header title-wrap">
-          <h2>Rooms</h2>
-          <span class="meta-text">{{ rooms.length }} {{ rooms.length === 1 ? 'room' : 'rooms' }} in play order</span>
+          <h2>{{ vi.gameWorkspace.roomsHeading }}</h2>
+          <span class="meta-text">{{ rooms.length }} phòng theo thứ tự chơi</span>
         </div>
         <p v-if="roomError" role="alert" class="error-banner">{{ roomError }}</p>
-        <p v-if="pending === 'room-reorder' || pending === 'room-delete'" role="status">Updating rooms…</p>
+        <p v-if="pending === 'room-reorder' || pending === 'room-delete'" role="status">Đang cập nhật danh sách phòng…</p>
 
-        <form v-if="isDraft || hasRoomDraft" class="subform" aria-label="New room" @submit.prevent="handleCreateRoom">
-          <p v-if="!isDraft" class="note">Your room draft is retained here for copying.</p>
+        <form v-if="isDraft || hasRoomDraft" class="subform" aria-label="Phòng mới" @submit.prevent="handleCreateRoom">
+          <p v-if="!isDraft" class="note">Bản nháp phòng vẫn được giữ tại đây để sao chép.</p>
           <div class="form-grid">
-            <FormField v-slot="{ input }" label="Room name" :error="roomFields.name?.[0]">
+            <FormField v-slot="{ input }" :label="vi.gameWorkspace.roomName" :error="roomFields.name?.[0]">
               <input v-bind="input" v-model="newRoomName" type="text" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
             </FormField>
-            <FormField v-slot="{ input }" label="Room description" :error="roomFields.description?.[0]">
+            <FormField v-slot="{ input }" label="Mô tả phòng" :error="roomFields.description?.[0]">
               <input v-bind="input" v-model="newRoomDescription" type="text" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
             </FormField>
           </div>
           <button v-if="isDraft" type="submit" class="btn-secondary" :disabled="!canMutate">
-            {{ pending === 'room-create' ? 'Adding…' : 'Add room' }}
+            {{ pending === 'room-create' ? vi.gameWorkspace.addingRoom : vi.gameWorkspace.addRoomBtn }}
           </button>
-          <button v-else type="button" class="btn-secondary" @click="clearRoomDraft">Discard room draft</button>
+          <button v-else type="button" class="btn-secondary" @click="clearRoomDraft">{{ vi.roomEditor.discardRoomDraft }}</button>
         </form>
 
-        <p v-if="rooms.length === 0" class="empty-state">No rooms yet. Add your first room above.</p>
+        <p v-if="rooms.length === 0" class="empty-state">{{ vi.gameWorkspace.noRooms }}</p>
         <div v-else class="list-stack">
           <article v-for="(room, idx) in rooms" :key="room.id" class="item-row">
             <div>
               <div class="title-wrap">
-                <span class="order-index" :aria-label="`Order ${room.sort_order}`">{{ room.sort_order }}</span>
+                <span class="order-index" :aria-label="`Thứ tự ${room.sort_order}`">{{ room.sort_order }}</span>
                 <strong>{{ room.name }}</strong>
               </div>
               <p v-if="room.description" class="meta-text">{{ room.description }}</p>
@@ -274,7 +275,7 @@ function handleDeleteRoom(roomId: number): void {
                 v-if="isDraft && idx > 0"
                 type="button"
                 class="btn-secondary"
-                :aria-label="`Move ${room.name} up`"
+                :aria-label="`Đưa ${room.name} lên`"
                 :disabled="!canMutate"
                 @click="handleMoveRoom(room.id, -1)"
               >
@@ -284,39 +285,39 @@ function handleDeleteRoom(roomId: number): void {
                 v-if="isDraft && idx < rooms.length - 1"
                 type="button"
                 class="btn-secondary"
-                :aria-label="`Move ${room.name} down`"
+                :aria-label="`Đưa ${room.name} xuống`"
                 :disabled="!canMutate"
                 @click="handleMoveRoom(room.id, 1)"
               >
                 ↓
               </button>
               <RouterLink :to="`/games/${game.id}/rooms/${room.id}`" class="btn-link"
-                :aria-label="`Open room ${room.name}`">
-                Open room →
+                :aria-label="`Mở phòng ${room.name}`">
+                Mở phòng →
               </RouterLink>
               <button
                 v-if="isDraft"
                 type="button"
                 class="btn-danger-sm"
-                :aria-label="`Delete ${room.name}`"
+                :aria-label="`Xóa ${room.name}`"
                 :disabled="!canMutate"
                 @click="handleDeleteRoom(room.id)"
               >
-                Delete
+                {{ vi.common.delete }}
               </button>
             </div>
           </article>
         </div>
       </section>
 
-      <section v-if="game.status !== 'archived'" class="card danger-section" aria-label="Archive game">
+      <section v-if="game.status !== 'archived'" class="card danger-section" aria-label="Lưu trữ trò chơi">
         <div>
-          <h2>Archive game</h2>
-          <p class="meta-text">Hide this game from new student access.</p>
+          <h2>{{ vi.gameWorkspace.archiveBtn }}</h2>
+          <p class="meta-text">{{ vi.gameWorkspace.archiveConfirmMessage }}</p>
         </div>
         <button type="button" class="btn-danger-sm" data-testid="archive-game-btn"
           :disabled="!canMutate" @click="confirmAction = 'archive'">
-          Archive game
+          {{ vi.gameWorkspace.archiveBtn }}
         </button>
       </section>
 
@@ -325,8 +326,8 @@ function handleDeleteRoom(roomId: number): void {
         :title="lifecycleTitle"
         :message="lifecycleMessage"
         :confirm-label="lifecycleDrafts.length
-          ? confirmAction === 'publish' ? 'Discard and publish' : 'Discard and archive'
-          : confirmAction === 'publish' ? 'Publish' : 'Archive'"
+          ? confirmAction === 'publish' ? 'Hủy bản nháp và xuất bản' : 'Hủy bản nháp và lưu trữ'
+          : confirmAction === 'publish' ? 'Xuất bản' : 'Lưu trữ'"
         :emphasis="confirmAction === 'publish' && !lifecycleDrafts.length ? 'primary' : 'danger'"
         :busy="pending === 'publish' || pending === 'archive'"
         @confirm="executeLifecycleAction"

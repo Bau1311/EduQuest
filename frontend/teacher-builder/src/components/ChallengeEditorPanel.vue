@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue';
 import { challengesApi } from '../api/challenges';
 import { ApiClientError } from '../api/client';
+import { tf, vi } from '../i18n';
 import type {
   ChallengeAuthor,
   ChallengeStatus,
@@ -71,19 +72,19 @@ function resetForm(): void {
 async function handleSubmit(): Promise<void> {
   error.value = null;
   if (!form.title.trim()) {
-    error.value = 'Challenge title is required.';
+    error.value = vi.challengeEditor.titleRequired;
     return;
   }
 
   const publicCheck = validateJsonConfigText(form.publicConfigText, false);
   if (!publicCheck.valid || !publicCheck.parsed) {
-    error.value = `Public Config: ${publicCheck.error}`;
+    error.value = `${vi.challengeEditor.publicConfigPrefix}: ${publicCheck.error}`;
     return;
   }
 
   const secretCheck = validateJsonConfigText(form.secretConfigText, false);
   if (!secretCheck.valid || !secretCheck.parsed) {
-    error.value = `Secret Config: ${secretCheck.error}`;
+    error.value = `${vi.challengeEditor.secretConfigPrefix}: ${secretCheck.error}`;
     return;
   }
 
@@ -113,7 +114,7 @@ async function handleSubmit(): Promise<void> {
     }
     resetForm();
   } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Unable to save challenge.';
+    error.value = err instanceof ApiClientError ? err.message : vi.challengeEditor.unableToSave;
   } finally {
     saving.value = false;
   }
@@ -139,7 +140,7 @@ async function handleMove(index: number, direction: -1 | 1): Promise<void> {
     );
     emit('update:challenges', res.data);
   } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Failed to reorder challenges.';
+    error.value = err instanceof ApiClientError ? err.message : vi.challengeEditor.unableToReorder;
   }
 }
 
@@ -152,91 +153,91 @@ async function handleDelete(challengeId: number): Promise<void> {
       props.challenges.filter((c) => c.id !== challengeId),
     );
   } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Failed to delete challenge.';
+    error.value = err instanceof ApiClientError ? err.message : vi.challengeEditor.unableToDelete;
   }
 }
 </script>
 
 <template>
   <section class="card" data-testid="challenge-editor-panel">
-    <h2>Challenges ({{ challenges.length }})</h2>
+    <h2>{{ tf(vi.challengeEditor.heading, { count: challenges.length }) }}</h2>
     <p class="security-note">
-      Secret validation keys are stored in <code>secret_config</code> and are never exposed to students.
+      {{ vi.challengeEditor.securityNote }}
     </p>
     <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
 
     <form v-if="isDraft" class="subform" @submit.prevent="handleSubmit">
       <div class="form-grid">
         <label>
-          <span>Challenge Type</span>
-          <select v-model="form.type" aria-label="Challenge Type">
-            <option v-for="t in CHALLENGE_TYPES" :key="t" :value="t">{{ t }}</option>
+          <span>{{ vi.challengeEditor.typeLabel }}</span>
+          <select v-model="form.type" :aria-label="vi.challengeEditor.typeLabel">
+            <option v-for="t in CHALLENGE_TYPES" :key="t" :value="t">{{ vi.challengeEditor.types[t] }}</option>
           </select>
         </label>
         <label>
-          <span>Title *</span>
-          <input v-model="form.title" type="text" placeholder="Binary Basics" aria-label="Challenge Title" />
+          <span>{{ vi.challengeEditor.titleLabel }}</span>
+          <input v-model="form.title" type="text" :placeholder="vi.challengeEditor.titlePlaceholder" aria-label="Tiêu đề thử thách" />
         </label>
         <label>
-          <span>Linked Object (Optional)</span>
-          <select v-model="form.gameObjectId" aria-label="Linked Game Object">
-            <option value="">None (Room-level)</option>
+          <span>{{ vi.challengeEditor.linkedObjectLabel }}</span>
+          <select v-model="form.gameObjectId" aria-label="Vật thể liên kết">
+            <option value="">{{ vi.challengeEditor.noLinkedObject }}</option>
             <option v-for="obj in objects" :key="obj.id" :value="String(obj.id)">
-              {{ obj.name }} ({{ obj.type }})
+              {{ obj.name }} ({{ vi.objectEditor.types[obj.type] }})
             </option>
           </select>
         </label>
         <label>
-          <span>Status</span>
-          <select v-model="form.status" aria-label="Challenge Status">
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
+          <span>{{ vi.challengeEditor.statusLabel }}</span>
+          <select v-model="form.status" aria-label="Trạng thái thử thách">
+            <option value="active">{{ vi.challengeEditor.statusActive }}</option>
+            <option value="inactive">{{ vi.challengeEditor.statusInactive }}</option>
           </select>
         </label>
       </div>
 
       <label class="field">
-        <span>Description</span>
-        <input v-model="form.description" type="text" placeholder="Optional instructions" />
+        <span>{{ vi.challengeEditor.descriptionLabel }}</span>
+        <input v-model="form.description" type="text" :placeholder="vi.challengeEditor.descriptionPlaceholder" />
       </label>
 
       <div class="config-split">
         <label class="field">
-          <span>Public Config JSON (Visible to students)</span>
+          <span>{{ vi.challengeEditor.publicConfigLabel }}</span>
           <textarea
             v-model="form.publicConfigText"
             rows="4"
             class="mono"
-            aria-label="Public Config JSON"
+            aria-label="Cấu hình hiển thị (JSON)"
           />
         </label>
         <label class="field secret-box">
-          <span>Secret Config JSON (Server-only answer keys)</span>
+          <span>{{ vi.challengeEditor.secretConfigLabel }}</span>
           <textarea
             v-model="form.secretConfigText"
             rows="4"
             class="mono"
-            aria-label="Secret Config JSON"
+            aria-label="Cấu hình đáp án bí mật (JSON)"
           />
         </label>
       </div>
 
       <div class="actions-row">
         <button type="submit" class="btn-primary" :disabled="saving">
-          {{ saving ? 'Saving...' : editingId === null ? '+ Add Challenge' : 'Update Challenge' }}
+          {{ saving ? vi.common.saving : editingId === null ? vi.challengeEditor.createBtn : vi.challengeEditor.updateBtn }}
         </button>
         <button v-if="editingId !== null" type="button" class="btn-secondary" @click="resetForm">
-          Cancel Edit
+          {{ vi.challengeEditor.cancelEditBtn }}
         </button>
       </div>
     </form>
 
-    <p v-if="challenges.length === 0" class="empty-state">No challenges in this room yet.</p>
+    <p v-if="challenges.length === 0" class="empty-state">{{ vi.challengeEditor.empty }}</p>
     <div v-else class="list-stack">
       <article v-for="(ch, idx) in challenges" :key="ch.id" class="item-row">
         <div>
           <strong>#{{ ch.sort_order }} {{ ch.title }}</strong>
-          <span class="type-pill">{{ ch.type }}</span>
+          <span class="type-pill">{{ vi.challengeEditor.types[ch.type] ?? ch.type }}</span>
           <StatusBadge :status="ch.status" />
         </div>
         <div v-if="isDraft" class="actions-row">
@@ -249,8 +250,8 @@ async function handleDelete(challengeId: number): Promise<void> {
           >
             ↓
           </button>
-          <button type="button" class="btn-secondary" @click="startEdit(ch)">Edit</button>
-          <button type="button" class="btn-danger-sm" @click="handleDelete(ch.id)">Delete</button>
+          <button type="button" class="btn-secondary" @click="startEdit(ch)">{{ vi.common.edit }}</button>
+          <button type="button" class="btn-danger-sm" @click="handleDelete(ch.id)">{{ vi.common.delete }}</button>
         </div>
       </article>
     </div>

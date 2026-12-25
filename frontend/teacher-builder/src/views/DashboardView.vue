@@ -12,6 +12,7 @@ import StatusBadge from '../components/StatusBadge.vue';
 import { useListPage } from '../composables/useListPage';
 import { requestMessage, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
+import { vi } from '../i18n';
 import { useAuthStore } from '../stores/authStore';
 
 const props = defineProps<{ directory?: boolean }>();
@@ -28,7 +29,7 @@ const courseCode = ref<HTMLInputElement | null>(null);
 const createButton = ref<HTMLButtonElement | null>(null);
 
 const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(mode, {
-  loadMessage: 'Unable to load course data.',
+  loadMessage: vi.dashboard.unableToLoadCourses,
   async load(view, signal) {
     const [courses, games] = await Promise.all([
       coursesApi.list(signal),
@@ -60,12 +61,12 @@ const overviewCourses = computed(() => courses.value.slice(0, 4));
 const displayedCourses = computed(() => props.directory ? visible.value : overviewCourses.value);
 watch([searchQuery, statusFilter, mode], () => { page.value = 1; });
 const stats = computed(() => [
-  { label: 'Accessible courses', icon: 'courses', tone: 'violet', testId: 'stat-courses', value: courses.value.length },
-  { label: 'Total games', icon: 'games', tone: 'blue', testId: 'stat-games', value: games.value.length },
-  { label: 'Draft games', icon: 'draft', tone: 'amber', testId: 'stat-drafts', value: games.value.filter((game) => game.status === 'draft').length },
-  { label: 'Published games', icon: 'published', tone: 'green', testId: 'stat-published', value: games.value.filter((game) => game.status === 'published').length },
+  { label: vi.dashboard.totalCourses, icon: 'courses', tone: 'violet', testId: 'stat-courses', value: courses.value.length },
+  { label: vi.dashboard.totalGames, icon: 'games', tone: 'blue', testId: 'stat-games', value: games.value.length },
+  { label: vi.dashboard.draftGames, icon: 'draft', tone: 'amber', testId: 'stat-drafts', value: games.value.filter((game) => game.status === 'draft').length },
+  { label: vi.dashboard.publishedGames, icon: 'published', tone: 'green', testId: 'stat-published', value: games.value.filter((game) => game.status === 'published').length },
 ] as const);
-const gameDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const gameDate = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const recentGames = computed(() => games.value.flatMap((game) => {
   if (!game.updated_at) return [];
   const updatedAt = Date.parse(game.updated_at);
@@ -88,8 +89,8 @@ function handleCreateCourse(): void {
   createError.value = null;
   fieldErrors.value = {};
   if (!newCourse.code.trim() || !newCourse.title.trim()) {
-    if (!newCourse.code.trim()) fieldErrors.value.code = ['Enter a course code.'];
-    if (!newCourse.title.trim()) fieldErrors.value.title = ['Enter a title.'];
+    if (!newCourse.code.trim()) fieldErrors.value.code = ['Vui lòng nhập mã khóa học.'];
+    if (!newCourse.title.trim()) fieldErrors.value.title = ['Vui lòng nhập tên khóa học.'];
     return;
   }
 
@@ -107,7 +108,7 @@ function handleCreateCourse(): void {
     page.value = 1;
     void nextTick(() => createButton.value?.focus());
   }, (error) => {
-    createError.value = requestMessage(error, 'Unable to create course.');
+    createError.value = requestMessage(error, vi.dashboard.unableToCreateCourse);
     fieldErrors.value = validationErrors(error);
   });
 }
@@ -116,25 +117,25 @@ function handleCreateCourse(): void {
 <template>
   <AppLayout>
     <div v-if="!canAuthor" class="card" data-testid="restricted-panel">
-      <h1>Access Restricted</h1>
-      <p class="subtitle">Student accounts do not have Teacher Builder authoring access.</p>
+      <h1>Không có quyền truy cập</h1>
+      <p class="subtitle">{{ vi.auth.teacherOrAdminRequired }}</p>
     </div>
 
     <template v-else>
       <header class="page-header">
         <div>
-          <h1>{{ directory ? 'Courses' : 'Teacher Dashboard' }}</h1>
-          <p>{{ directory ? 'Manage courses, enrollments, and the games in each course.' : 'Track your courses, game drafts, and published escape rooms.' }}</p>
+          <h1>{{ directory ? vi.nav.courses : vi.dashboard.title }}</h1>
+          <p>{{ directory ? 'Quản lý khóa học, danh sách học sinh và trò chơi trong từng khóa.' : vi.dashboard.subtitle }}</p>
         </div>
         <button ref="createButton" type="button" class="btn-primary"
           data-testid="toggle-create-course" :disabled="!canMutate"
           :aria-expanded="showCreateForm" aria-controls="new-course-form" @click="toggleCreateForm">
           <AppIcon v-if="!showCreateForm" name="plus" />
-          {{ showCreateForm ? 'Close form' : 'New course' }}
+          {{ showCreateForm ? 'Đóng biểu mẫu' : vi.dashboard.createCourseBtn }}
         </button>
       </header>
 
-      <section v-if="!directory && !loading && !loadError" class="stats-grid" aria-label="Dashboard Summary">
+      <section v-if="!directory && !loading && !loadError" class="stats-grid" :aria-label="vi.dashboard.metricsLabel">
         <div v-for="stat in stats" :key="stat.testId" class="stat-card">
           <span class="metric-icon" :class="stat.tone"><AppIcon :name="stat.icon" /></span>
           <span class="stat-label">{{ stat.label }}</span>
@@ -143,51 +144,51 @@ function handleCreateCourse(): void {
       </section>
 
       <section v-if="showCreateForm" id="new-course-form" class="card" data-testid="create-course-form">
-        <h2 class="section-header">Create a course</h2>
+        <h2 class="section-header">{{ vi.dashboard.createCourseHeading }}</h2>
         <p v-if="createError" role="alert" class="error-banner">{{ createError }}</p>
         <form @submit.prevent="handleCreateCourse">
           <div class="form-grid">
-            <FormField v-slot="{ input }" label="Course code" :error="fieldErrors.code?.[0]">
-              <input ref="courseCode" v-bind="input" v-model="newCourse.code" type="text" placeholder="e.g. CS101" :disabled="!canMutate" />
+            <FormField v-slot="{ input }" :label="vi.dashboard.courseCode" :error="fieldErrors.code?.[0]">
+              <input ref="courseCode" v-bind="input" v-model="newCourse.code" type="text" :placeholder="vi.dashboard.courseCodePlaceholder" :disabled="!canMutate" />
             </FormField>
-            <FormField v-slot="{ input }" label="Title" :error="fieldErrors.title?.[0]">
+            <FormField v-slot="{ input }" :label="vi.dashboard.courseTitle" :error="fieldErrors.title?.[0]">
               <input v-bind="input" v-model="newCourse.title" type="text" :disabled="!canMutate" />
             </FormField>
           </div>
-          <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
+          <FormField v-slot="{ input }" :label="vi.dashboard.description" :error="fieldErrors.description?.[0]">
             <textarea v-bind="input" v-model="newCourse.description" rows="2" :disabled="!canMutate" />
           </FormField>
           <button type="submit" class="btn-primary" :disabled="!canMutate">
-            {{ pending === 'create' ? 'Creating…' : 'Create Course' }}
+            {{ pending === 'create' ? vi.dashboard.creatingCourse : vi.dashboard.createCourseBtn }}
           </button>
         </form>
       </section>
 
       <div class="dashboard-columns" :class="{ 'with-recent': !directory && !loading && !loadError }">
-        <section class="card course-catalog" aria-label="Course catalog">
+        <section class="card course-catalog" aria-label="Danh sách khóa học">
           <div class="toolbar">
             <div class="title-wrap">
-              <h2>{{ directory ? 'Course catalog' : 'Courses at a glance' }}</h2>
-              <span v-if="directory && !loading && !loadError" class="meta-text">{{ count }} {{ count === 1 ? 'course' : 'courses' }}</span>
+              <h2>{{ directory ? vi.dashboard.coursesHeading : 'Khóa học gần đây' }}</h2>
+              <span v-if="directory && !loading && !loadError" class="meta-text">{{ count }} khóa học</span>
             </div>
             <div v-if="directory" class="filters">
-              <CatalogSearch v-model="searchQuery" label="Search courses" placeholder="Search code or title" />
-              <select v-model="statusFilter" aria-label="Filter by status">
-                <option value="all">All statuses</option>
-                <option value="active">Active</option>
-                <option value="archived">Archived</option>
+              <CatalogSearch v-model="searchQuery" :label="vi.dashboard.searchCourses" :placeholder="vi.dashboard.searchCoursesPlaceholder" />
+              <select v-model="statusFilter" aria-label="Lọc theo trạng thái">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="active">{{ vi.status.active }}</option>
+                <option value="archived">{{ vi.status.archived }}</option>
               </select>
             </div>
-            <RouterLink v-else :to="{ name: 'courses' }" class="btn-link">View courses <AppIcon name="arrow" /></RouterLink>
+            <RouterLink v-else :to="{ name: 'courses' }" class="btn-link">Xem tất cả khóa học <AppIcon name="arrow" /></RouterLink>
           </div>
 
-          <p v-if="loading" role="status" class="empty-state" data-testid="loading-state">Loading courses…</p>
+          <p v-if="loading" role="status" class="empty-state" data-testid="loading-state">{{ vi.dashboard.loadingCourses }}</p>
           <div v-else-if="loadError" class="error-banner" data-testid="error-state">
             <p role="alert">{{ loadError }}</p>
-            <button type="button" class="btn-link" @click="reload">Retry</button>
+            <button type="button" class="btn-link" @click="reload">{{ vi.common.retry }}</button>
           </div>
           <p v-else-if="displayedCourses.length === 0" class="empty-state" data-testid="empty-state">
-            {{ courses.length === 0 ? 'Create a course to start building escape rooms.' : 'No courses match these filters.' }}
+            {{ courses.length === 0 ? vi.dashboard.noCourses : vi.dashboard.noMatchingCourses }}
           </p>
           <template v-else>
             <div class="course-list">
@@ -195,7 +196,7 @@ function handleCreateCourse(): void {
                 <span class="course-icon" aria-hidden="true"><AppIcon name="courses" /></span>
                 <div class="course-details">
                   <RouterLink :to="{ name: 'course-detail', params: { courseId: course.id } }" class="catalog-link course-link"
-                    :aria-label="`Open course ${course.title}`">
+                    :aria-label="`Mở khóa học ${course.title}`">
                     {{ course.title }}
                   </RouterLink>
                   <p class="meta-text">{{ course.code }}</p>
@@ -203,18 +204,18 @@ function handleCreateCourse(): void {
                 </div>
                 <StatusBadge :status="course.status" />
                 <span v-if="directory" class="catalog-action" aria-hidden="true">
-                  <span class="action-text">Open course</span><AppIcon name="arrow" />
+                  <span class="action-text">{{ vi.dashboard.openCourse }}</span><AppIcon name="arrow" />
                 </span>
               </article>
             </div>
-            <ListPagination v-if="directory" v-model="page" label="Course pages" :pages="pageCount" :total="count" :start="start" :end="end" />
+            <ListPagination v-if="directory" v-model="page" label="Phân trang khóa học" :pages="pageCount" :total="count" :start="start" :end="end" />
           </template>
         </section>
 
-        <section v-if="!directory && !loading && !loadError" class="card recent-games" aria-label="Recently updated games">
+        <section v-if="!directory && !loading && !loadError" class="card recent-games" aria-label="Trò chơi cập nhật gần đây">
           <div class="section-header">
-            <h2>Recently updated games</h2>
-            <RouterLink :to="{ name: 'games' }" class="btn-link">View games <AppIcon name="arrow" /></RouterLink>
+            <h2>{{ vi.dashboard.recentGamesHeading }}</h2>
+            <RouterLink :to="{ name: 'games' }" class="btn-link">{{ vi.dashboard.viewAllGames }} <AppIcon name="arrow" /></RouterLink>
           </div>
           <ul v-if="recentGames.length" class="recent-list">
             <li v-for="{ game, updatedAt } in recentGames" :key="game.id">
@@ -223,15 +224,15 @@ function handleCreateCourse(): void {
                   <strong>{{ game.title }}</strong>
                   <StatusBadge :status="game.status" />
                 </div>
-                <p class="meta-text">Updated <time :datetime="game.updated_at ?? undefined">{{ gameDate.format(updatedAt) }}</time></p>
+                <p class="meta-text">Cập nhật <time :datetime="game.updated_at ?? undefined">{{ gameDate.format(updatedAt) }}</time></p>
               </div>
               <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-link"
-                :aria-label="`${game.status === 'draft' ? 'Resume editing' : 'Open workspace for'} ${game.title}`">
-                {{ game.status === 'draft' ? 'Resume editing' : 'Open workspace' }} <AppIcon name="arrow" />
+                :aria-label="`${game.status === 'draft' ? 'Tiếp tục chỉnh sửa' : 'Mở không gian thiết kế cho'} ${game.title}`">
+                {{ game.status === 'draft' ? 'Tiếp tục chỉnh sửa' : vi.dashboard.openWorkspace }} <AppIcon name="arrow" />
               </RouterLink>
             </li>
           </ul>
-          <p v-else class="empty-state">{{ games.length ? 'No game update dates available.' : 'Games appear here after you create them in a course.' }}</p>
+          <p v-else class="empty-state">{{ games.length ? 'Chưa có thông tin ngày cập nhật.' : 'Trò chơi sẽ hiển thị tại đây sau khi bạn tạo trong một khóa học.' }}</p>
         </section>
       </div>
     </template>

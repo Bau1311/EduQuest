@@ -43,24 +43,24 @@ async function handleAdd(): Promise<void> {
   if (!addObject()) return;
   inspector.value = 'object';
   await nextTick();
-  inspectorPane.value?.querySelector<HTMLInputElement>('input[aria-label="Object Name"]')?.focus();
+  inspectorPane.value?.querySelector<HTMLInputElement>('input[aria-label="Tên vật thể"]')?.focus();
 }
 
 const deleteMessage = computed(() => {
   const name = deleteTarget.value?.name ?? '';
   const hasDraft = selected.value?.id === deleteTarget.value?.id && isDirty.value;
   return hasDraft
-    ? `Delete “${name}”? The unsaved changes for this object will be discarded after deletion succeeds.`
-    : `Delete “${name}” from this room?`;
+    ? `Xóa “${name}”? Các thay đổi chưa lưu của vật thể này sẽ bị hủy sau khi xóa.`
+    : `Xóa “${name}” khỏi phòng này?`;
 });
 </script>
 
 <template>
   <div data-testid="object-editor-panel">
-    <nav class="section-nav workspace-jumps" aria-label="Room editor panels">
-      <a href="#room-objects">Objects</a>
-      <a href="#room-canvas">Canvas</a>
-      <a href="#room-inspector">Inspector</a>
+    <nav class="section-nav workspace-jumps" aria-label="Các khu vực chỉnh sửa phòng">
+      <a href="#room-objects">Vật thể</a>
+      <a href="#room-canvas">Bản đồ</a>
+      <a href="#room-inspector">Chi tiết</a>
     </nav>
 
     <div class="visual-workspace">
@@ -72,19 +72,19 @@ const deleteMessage = computed(() => {
       <div id="room-canvas" tabindex="-1" class="canvas-pane">
         <RoomCanvas v-if="!accessLost && (!loading || objects.length) && (!loadError || objects.length)"
           :objects="objects" :selected-id="selected?.id ?? null" :disabled="!canInspect" @select="handleSelect" />
-        <section v-else class="card" aria-label="Room object positions">
-          <h2>Object positions</h2>
+        <section v-else class="card" aria-label="Vị trí vật thể trong phòng">
+          <h2>Vị trí vật thể</h2>
           <p class="empty-state" :role="loading ? 'status' : undefined">
-            {{ loading ? 'Loading saved positions…' : 'Object positions are unavailable. Retry from the object list.' }}
+            {{ loading ? 'Đang tải vị trí đã lưu…' : 'Không tải được vị trí vật thể. Hãy thử lại từ danh sách vật thể.' }}
           </p>
         </section>
       </div>
 
-      <section id="room-inspector" ref="inspectorPane" class="card inspector-pane" aria-label="Room and object inspector" tabindex="-1">
-        <div class="inspector-switch" role="group" aria-label="Inspector view">
-          <button type="button" :aria-pressed="inspector === 'room'" @click="inspector = 'room'">Room</button>
+      <section id="room-inspector" ref="inspectorPane" class="card inspector-pane" aria-label="Chi tiết phòng và vật thể" tabindex="-1">
+        <div class="inspector-switch" role="group" aria-label="Chế độ xem chi tiết">
+          <button type="button" :aria-pressed="inspector === 'room'" @click="inspector = 'room'">Phòng</button>
           <button type="button" :aria-pressed="inspector === 'object'" :disabled="!mode || accessLost"
-            @click="inspector = 'object'">Object <span v-if="isDirty" aria-label="unsaved changes">•</span></button>
+            @click="inspector = 'object'">Vật thể <span v-if="isDirty" aria-label="có thay đổi chưa lưu">•</span></button>
         </div>
         <div v-show="inspector === 'room'">
           <slot name="room-inspector" />
@@ -96,8 +96,8 @@ const deleteMessage = computed(() => {
       </section>
     </div>
 
-    <ConfirmDialog :open="!!deleteTarget" title="Delete object" :message="deleteMessage"
-      confirm-label="Delete object" :busy="pending === 'delete'" @confirm="deleteObject" @cancel="cancelDelete" />
+    <ConfirmDialog :open="!!deleteTarget" title="Xóa vật thể" :message="deleteMessage"
+      confirm-label="Xóa vật thể" :busy="pending === 'delete'" @confirm="deleteObject" @cancel="cancelDelete" />
   </div>
 </template>
 

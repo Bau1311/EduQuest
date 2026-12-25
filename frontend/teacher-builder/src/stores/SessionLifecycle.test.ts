@@ -71,7 +71,7 @@ it('expires proactively without requiring navigation or another API request', as
   await vi.advanceTimersByTimeAsync(1);
   expect(auth.isAuthenticated.value).toBe(false);
   expect(auth.state.user).toBeNull();
-  expect(auth.state.sessionMessage).toContain('expired');
+  expect(auth.state.sessionMessage).toContain('hết hạn');
   await expect(apiClient.me()).rejects.toMatchObject({ status: 401, code: 'AUTH_REQUIRED' });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -117,7 +117,7 @@ it('forced logout bypasses a dirty editor and removes all protected content', as
 
   expect(confirm).not.toHaveBeenCalled();
   expect(router.currentRoute.value.name).toBe('login');
-  expect(wrapper.text()).toContain('Your session is no longer valid');
+  expect(wrapper.text()).toContain('Phiên đăng nhập không còn hợp lệ');
   expect(wrapper.text()).not.toContain('Protected course');
   expect(wrapper.find('[data-testid="archive-course-btn"]').exists()).toBe(false);
   expect(auth.state.user).toBeNull();
@@ -142,14 +142,14 @@ it('confirms route parameter changes, leaving the editor, and ordinary sign-out 
   await router.push('/');
   expect(router.currentRoute.value.name).toBe('course-detail');
   expect(confirm).toHaveBeenCalledTimes(2);
-  await wrapper.get('button[aria-label="Sign out"]').trigger('click');
+  await wrapper.get('button[aria-label="Đăng xuất"]').trigger('click');
   expect(auth.isAuthenticated.value).toBe(true);
   expect(confirm).toHaveBeenCalledTimes(3);
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/auth/logout'))).toBe(false);
 
   confirm.mockReturnValue(true);
   const resolveLogout = hangingResponse();
-  await wrapper.get('button[aria-label="Sign out"]').trigger('click');
+  await wrapper.get('button[aria-label="Đăng xuất"]').trigger('click');
   await flushPromises();
   expect(confirm).toHaveBeenCalledTimes(4);
   expect(router.currentRoute.value.name).toBe('login');

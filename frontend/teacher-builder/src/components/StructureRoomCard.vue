@@ -25,36 +25,36 @@ watch([items, selection], () => {
 <template>
   <details class="card sequence-card" :open="open" @toggle="open = ($event.currentTarget as HTMLDetailsElement).open">
     <summary>
-      <span class="order-index" :aria-label="`Room order ${room.sort_order}`">{{ room.sort_order }}</span>
+      <span class="order-index" :aria-label="`Thứ tự phòng ${room.sort_order}`">{{ room.sort_order }}</span>
       <span class="sequence-name">{{ room.name }}</span>
-      <span class="meta-text">{{ objects === null ? 'Objects unavailable' : `${count} ${count === 1 ? 'object' : 'objects'}` }}</span>
+      <span class="meta-text">{{ objects === null ? 'Không tải được vật thể' : `${count} vật thể` }}</span>
     </summary>
 
     <div v-if="open" class="sequence-body">
       <div class="section-header">
         <p v-if="room.description" class="meta-text">{{ room.description }}</p>
         <RouterLink class="btn-secondary" :to="{ name: 'room-editor', params: { gameId: room.game_id, roomId: room.id } }"
-          :aria-label="`Open room editor for ${room.name}`">Open room editor <AppIcon name="arrow" /></RouterLink>
+          :aria-label="`Mở trình chỉnh sửa cho ${room.name}`">Mở trình chỉnh sửa phòng <AppIcon name="arrow" /></RouterLink>
       </div>
       <div v-if="objects === null" class="error-banner">
         <p role="alert">{{ error }}</p>
-        <button type="button" class="btn-secondary" :disabled="busy" @click="emit('retry')">Reload preview</button>
+        <button type="button" class="btn-secondary" :disabled="busy" @click="emit('retry')">Tải lại xem trước</button>
       </div>
-      <p v-else-if="!count" class="empty-state">No objects in this room yet.</p>
+      <p v-else-if="!count" class="empty-state">Phòng này chưa có vật thể nào.</p>
       <div v-else class="preview-room-grid">
         <RoomCanvas compact :objects="objects" :selected-id="selection" @select="selection = $event" />
-        <section class="card preview-object-card" aria-label="Objects in this room">
-          <h3 class="section-header">Objects in room order</h3>
+        <section class="card preview-object-card" aria-label="Vật thể trong phòng này">
+          <h3 class="section-header">Vật thể theo thứ tự phòng</h3>
           <ul class="list-stack preview-object-list">
             <li v-for="item in visible" :key="item.id" class="item-row">
               <button type="button" class="preview-select" :aria-pressed="selection === item.id"
-                :aria-label="`Locate ${item.name} on the canvas`" @click="selection = item.id">
+                :aria-label="`Xác định vị trí ${item.name} trên bản đồ`" @click="selection = item.id">
                 <AppIcon :name="item.type" />
                 <span><strong>{{ item.name }}</strong><small>{{ OBJECT_TYPE_LABELS[item.type] }} · {{ coordinatesText(item) }}</small></span>
               </button>
             </li>
           </ul>
-          <ListPagination v-model="page" label="Preview object pages"
+          <ListPagination v-model="page" label="Phân trang vật thể xem trước"
             :total="count" :start="start" :end="end" :pages="pageCount" />
         </section>
       </div>

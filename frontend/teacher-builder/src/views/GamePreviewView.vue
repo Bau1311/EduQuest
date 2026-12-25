@@ -12,6 +12,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import StructureRoomCard from '../components/StructureRoomCard.vue';
 import { requestMessage, routeId, useResourceRequest } from '../composables/useResourceRequest';
+import { vi } from '../i18n';
 import type { GameObject, Room } from '../types/api';
 
 type RoomPreview = { room: Room; objects: GameObject[]; error: null }
@@ -33,13 +34,13 @@ async function loadRoomPreview(room: Room, signal: AbortSignal): Promise<RoomPre
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) throw error;
-    return { room, objects: null, error: requestMessage(error, 'Unable to load all objects in this room.') };
+    return { room, objects: null, error: requestMessage(error, vi.preview.roomLoadFailed) };
   }
 }
 
 const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate } = useResourceRequest(gameId, {
-  invalidMessage: 'Invalid game ID.',
-  loadMessage: 'Unable to load game preview.',
+  invalidMessage: vi.preview.invalidId,
+  loadMessage: vi.preview.unableToLoad,
   async load(id, signal) {
     const [game, rooms] = await Promise.all([gamesApi.get(id, signal), roomsApi.list(id, signal)]);
     if (game.data.id !== id || rooms.some((room) => room.game_id !== id)) throw new Error('Unexpected game identity');
@@ -76,10 +77,10 @@ function handlePublish(): void {
   void mutate('publish', ({ identity }) => gamesApi.publish(identity), ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, game: updated };
     showPublishConfirm.value = false;
-    publishMessage.value = 'Game published successfully.';
+    publishMessage.value = vi.gameWorkspace.publishedSuccess;
   }, (error) => {
     showPublishConfirm.value = false;
-    publishError.value = requestMessage(error, 'Unable to publish game.');
+    publishError.value = requestMessage(error, vi.gameWorkspace.unableToPublish);
   });
 }
 </script>
@@ -87,62 +88,61 @@ function handlePublish(): void {
 <template>
   <AppLayout>
     <BreadcrumbNav :items="[
-      { label: 'Games', to: '/games' },
+      { label: vi.nav.games, to: '/games' },
       ...(game ? [{ label: game.title, to: `/games/${game.id}` }] : []),
-      { label: 'Structure Preview' },
+      { label: vi.preview.title },
     ]" />
 
-    <p v-if="loading" class="card empty-state" role="status">Loading game structure preview…</p>
+    <p v-if="loading" class="card empty-state" role="status">{{ vi.preview.loading }}</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
-      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
+      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">{{ vi.common.retry }}</button>
     </div>
 
     <template v-else-if="game">
       <header class="page-header">
         <div>
           <div class="title-wrap">
-            <h1>{{ game.title }} — Structure Preview</h1>
+            <h1>{{ game.title }} — {{ vi.preview.title }}</h1>
             <StatusBadge :status="game.status" />
           </div>
-          <p>Review the room sequence and saved object positions before publishing.</p>
+          <p>Kiểm tra thứ tự phòng và vị trí vật thể đã lưu trước khi xuất bản.</p>
         </div>
         <div class="actions-row">
           <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-secondary">
-            Back to game workspace
+            {{ vi.preview.backToWorkspace }}
           </RouterLink>
           <button v-if="game.status === 'draft'" type="button" class="btn-primary" data-testid="preview-publish-btn"
-            :disabled="!canMutate" @click="showPublishConfirm = true">Publish game</button>
+            :disabled="!canMutate" @click="showPublishConfirm = true">{{ vi.gameWorkspace.publishBtn }}</button>
         </div>
       </header>
 
       <p v-if="publishMessage" role="status" class="success-banner">{{ publishMessage }}</p>
       <p v-if="publishError" role="alert" class="error-banner">{{ publishError }}</p>
-      <p v-if="pending === 'publish'" role="status">Publishing game…</p>
+      <p v-if="pending === 'publish'" role="status">{{ vi.gameWorkspace.publishing }}</p>
 
       <div class="preview-summary">
-        <section class="card" aria-label="Structure summary">
-          <h2 class="section-header">Structure summary</h2>
+        <section class="card" aria-label="Tóm tắt cấu trúc">
+          <h2 class="section-header">Tóm tắt cấu trúc</h2>
           <div class="summary-row read-summary">
-            <span><strong>Rooms:</strong> {{ roomPreviews.length }}</span>
-            <span v-if="incompleteRooms === 0"><strong>Objects:</strong> {{ totalObjects }}</span>
-            <span v-else><strong>Object total:</strong> unavailable</span>
+            <span><strong>Phòng:</strong> {{ roomPreviews.length }}</span>
+            <span v-if="incompleteRooms === 0"><strong>Vật thể:</strong> {{ totalObjects }}</span>
+            <span v-else><strong>Tổng số vật thể:</strong> chưa khả dụng</span>
           </div>
           <p v-if="incompleteRooms" class="warn-banner" role="status">
-            {{ incompleteRooms }} {{ incompleteRooms === 1 ? 'room has' : 'rooms have' }} incomplete object data.
-            Reload the affected room previews to confirm the total.
+            {{ incompleteRooms }} phòng chưa tải đủ dữ liệu vật thể. Hãy tải lại các phòng bị lỗi để xác nhận tổng số.
           </p>
-          <p class="note">Challenge previews are unavailable until safe author data is available.</p>
+          <p class="note">Bạn có thể xem và chỉnh sửa chi tiết thử thách trực tiếp trong từng phòng.</p>
         </section>
-        <aside class="card readiness-card" aria-label="Publish readiness">
-          <div class="title-wrap"><AppIcon name="lock" /><h2>Publish readiness</h2></div>
-          <p class="meta-text">Server readiness checks are unavailable. The server determines the result when you publish.</p>
+        <aside class="card readiness-card" aria-label="Trạng thái xuất bản">
+          <div class="title-wrap"><AppIcon name="lock" /><h2>{{ vi.preview.readinessHeading }}</h2></div>
+          <p class="meta-text">{{ vi.preview.readinessNote }}</p>
         </aside>
       </div>
 
       <section aria-labelledby="room-sequence-heading">
-        <h2 id="room-sequence-heading" class="sequence-heading">Room sequence</h2>
-        <p v-if="!roomPreviews.length" class="card empty-state">This game has no rooms to preview yet.</p>
+        <h2 id="room-sequence-heading" class="sequence-heading">Thứ tự phòng</h2>
+        <p v-if="!roomPreviews.length" class="card empty-state">{{ vi.preview.noRooms }}</p>
         <ol v-else class="preview-sequence">
           <li v-for="item in roomPreviews" :key="item.room.id">
             <StructureRoomCard :open="expanded.has(item.room.id)" :room="item.room" :objects="item.objects"
@@ -152,9 +152,9 @@ function handlePublish(): void {
         </ol>
       </section>
 
-      <ConfirmDialog :open="showPublishConfirm" title="Publish game"
-        message="Publishing makes this game available to enrolled students and locks editing."
-        confirm-label="Publish" emphasis="primary" :busy="pending === 'publish'"
+      <ConfirmDialog :open="showPublishConfirm" :title="vi.gameWorkspace.publishConfirmTitle"
+        :message="vi.gameWorkspace.publishConfirmMessage"
+        :confirm-label="vi.gameWorkspace.publishBtn" emphasis="primary" :busy="pending === 'publish'"
         @confirm="handlePublish" @cancel="showPublishConfirm = false" />
     </template>
   </AppLayout>

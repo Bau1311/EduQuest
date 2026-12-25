@@ -120,7 +120,7 @@ it('discards out-of-order preview reads and recovers after an invalid route and 
   const { router, wrapper } = await open('/games/1/preview');
   await router.push('/games/not-a-number/preview');
   await flushPromises();
-  expect(wrapper.text()).toContain('Invalid game ID');
+  expect(wrapper.text()).toContain('Mã trò chơi không hợp lệ');
   expect(oldSignal?.aborted).toBe(true);
   expect(fetchMock.mock.calls.some(([url]) => url.includes('not-a-number'))).toBe(false);
   await router.push('/games/2/preview');
@@ -130,7 +130,7 @@ it('discards out-of-order preview reads and recovers after an invalid route and 
   await flushPromises();
   old.resolve(Response.json({ data: game(1) }));
   await flushPromises();
-  expect(wrapper.text()).toContain('Game 2 — Structure Preview');
+  expect(wrapper.text()).toContain('Game 2 — Xem trước cấu trúc trò chơi');
   expect(wrapper.text()).not.toContain('Game 1');
   expect(gameTwoAttempts).toBe(2);
   wrapper.unmount();
@@ -154,12 +154,12 @@ it('loads later enrollment and game pages and restores the server status after a
 
   const { wrapper } = await open('/courses/1');
   expect(wrapper.text()).toContain('#200');
-  expect(wrapper.get('a[href="/games/2"]').text()).toContain('Open Builder');
-  await wrapper.findAll('select[aria-label="Enrollment status"]')[1]!.setValue('inactive');
+  expect(wrapper.get('a[href="/games/2"]').text()).toContain('Mở trình thiết kế');
+  await wrapper.findAll('select[aria-label="Trạng thái học sinh"]')[1]!.setValue('inactive');
   await flushPromises();
   expect(updates).toEqual(['/courses/1/enrollments/2']);
   expect(wrapper.text()).toContain('Enrollment conflict.');
-  expect((wrapper.findAll('select[aria-label="Enrollment status"]')[1]!.element as HTMLSelectElement).value)
+  expect((wrapper.findAll('select[aria-label="Trạng thái học sinh"]')[1]!.element as HTMLSelectElement).value)
     .toBe('active');
   wrapper.unmount();
 });
@@ -230,7 +230,7 @@ it('blocks a room reorder if the refreshed sibling set differs from the displaye
   const { wrapper } = await open('/games/7');
   await wrapper.get('.item-row button').trigger('click');
   await flushPromises();
-  expect(wrapper.text()).toContain('The room order changed.');
+  expect(wrapper.text()).toContain('Thứ tự phòng vừa thay đổi');
   expect(wrapper.text()).toContain('Room 3');
   expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/reorder'))).toBe(false);
   wrapper.unmount();
@@ -253,21 +253,21 @@ it('reorders all object pages and clears an object draft on a room parameter cha
   });
   vi.stubGlobal('confirm', vi.fn(() => true));
   const { router, wrapper } = await open('/games/7/rooms/3');
-  await wrapper.get('input[aria-label="Search room objects"]').setValue('Object 1');
-  await wrapper.get('button[aria-label="Edit Object 1"]').trigger('click');
-  await wrapper.get('button[aria-label="Move Object 1 down"]').trigger('click');
+  await wrapper.get('input[aria-label="Tìm vật thể trong phòng"]').setValue('Object 1');
+  await wrapper.get('button[aria-label="Chỉnh sửa Object 1"]').trigger('click');
+  await wrapper.get('button[aria-label="Đưa Object 1 xuống"]').trigger('click');
   await flushPromises();
   expect(payloads).toEqual([{ ordered_ids: [2, 1, 3] }]);
   await wrapper.get('#room-objects .navigator-add').trigger('click');
-  await wrapper.get('[aria-label="Object Name"]').setValue('Draft for room 3');
-  const oldForm = wrapper.get('form[aria-label="Object details"]');
+  await wrapper.get('[aria-label="Tên vật thể"]').setValue('Draft for room 3');
+  const oldForm = wrapper.get('form[aria-label="Thông tin vật thể"]');
   await router.push('/games/7/rooms/4');
   await oldForm.trigger('submit');
   await flushPromises();
   expect(wrapper.text()).toContain('Room 4');
-  expect(wrapper.find('form[aria-label="Object details"]').exists()).toBe(false);
+  expect(wrapper.find('form[aria-label="Thông tin vật thể"]').exists()).toBe(false);
   await wrapper.get('#room-objects .navigator-add').trigger('click');
-  expect((wrapper.get('[aria-label="Object Name"]').element as HTMLInputElement).value).toBe('');
+  expect((wrapper.get('[aria-label="Tên vật thể"]').element as HTMLInputElement).value).toBe('');
   expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(2);
   wrapper.unmount();
 });

@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import { apiClient, ApiClientError, type RequestSession } from '../api/client';
+import { vi } from '../i18n';
 import type { AuthUser, UserRole } from '../types/api';
 
 interface Session extends RequestSession {
@@ -9,8 +10,8 @@ interface Session extends RequestSession {
   controller: AbortController;
 }
 
-const EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.';
-const INVALID_SESSION_MESSAGE = 'Your session is no longer valid. Please sign in again.';
+const EXPIRED_MESSAGE = vi.auth.sessionExpired;
+const INVALID_SESSION_MESSAGE = vi.auth.sessionInvalid;
 const MAX_TIMEOUT = 2_147_483_647;
 
 // The session and its bearer token are kept only in memory.
@@ -80,7 +81,7 @@ export function useAuthStore() {
       throw new ApiClientError(401, 'SESSION_EXPIRED', EXPIRED_MESSAGE);
     }
     if (data.user.status !== 'active') {
-      throw new ApiClientError(403, 'ACCOUNT_INACTIVE', 'This account is inactive.');
+      throw new ApiClientError(403, 'ACCOUNT_INACTIVE', 'Tài khoản này hiện đang bị khóa hoặc chưa kích hoạt.');
     }
 
     const previous = session.value;

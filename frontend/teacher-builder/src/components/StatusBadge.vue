@@ -1,16 +1,11 @@
 <script setup lang="ts">
+import { vi } from '../i18n';
+
 const props = defineProps<{
   status: string;
 }>();
 
-const labelMap: Record<string, string> = {
-  active: 'Active',
-  archived: 'Archived',
-  draft: 'Draft',
-  published: 'Published',
-  inactive: 'Inactive',
-  removed: 'Removed',
-};
+const labelMap: Record<string, string> = vi.status;
 </script>
 
 <template>

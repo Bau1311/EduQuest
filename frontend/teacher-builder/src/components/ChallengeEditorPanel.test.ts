@@ -75,12 +75,12 @@ describe('Phase 4.4: ChallengeEditorPanel', () => {
       },
     });
 
-    await wrapper.find('input[aria-label="Challenge Title"]').setValue('Binary Quiz');
+    await wrapper.find('input[aria-label="Tiêu đề thử thách"]').setValue('Binary Quiz');
     await wrapper
-      .find('textarea[aria-label="Public Config JSON"]')
+      .find('textarea[aria-label="Cấu hình hiển thị (JSON)"]')
       .setValue('{"prompt":"1010?","options":["8","10"]}');
     await wrapper
-      .find('textarea[aria-label="Secret Config JSON"]')
+      .find('textarea[aria-label="Cấu hình đáp án bí mật (JSON)"]')
       .setValue('{"correct_answer":"10"}');
 
     await wrapper.find('form').trigger('submit');
@@ -100,12 +100,12 @@ describe('Phase 4.4: ChallengeEditorPanel', () => {
       },
     });
 
-    await wrapper.find('input[aria-label="Challenge Title"]').setValue('Bad Secret');
-    await wrapper.find('textarea[aria-label="Secret Config JSON"]').setValue('{invalid');
+    await wrapper.find('input[aria-label="Tiêu đề thử thách"]').setValue('Bad Secret');
+    await wrapper.find('textarea[aria-label="Cấu hình đáp án bí mật (JSON)"]').setValue('{invalid');
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Secret Config: Invalid JSON syntax.');
+    expect(wrapper.text()).toContain('Cấu hình đáp án bí mật: Cú pháp JSON không hợp lệ.');
     expect(fetchMock).toHaveBeenCalledTimes(1); // Only login call
   });
 });

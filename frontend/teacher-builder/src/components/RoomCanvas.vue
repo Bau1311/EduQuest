@@ -96,8 +96,8 @@ function markerLabel(marker: PlotMarker): string {
   const object = marker.objects[0];
   if (!object) return '';
   if (marker.objects.length === 1) return `${object.name}, ${coordinatesText(object)}`;
-  if (marker.groupedArea) return `${marker.objects.length} nearby objects`;
-  return `${marker.objects.length} objects at ${coordinatesText(object)}`;
+  if (marker.groupedArea) return `${marker.objects.length} vật thể gần nhau`;
+  return `${marker.objects.length} vật thể tại ${coordinatesText(object)}`;
 }
 
 function inspectMarker(marker: PlotMarker): void {
@@ -119,11 +119,11 @@ watch(() => props.selectedId, () => { openGroup.value = null; });
 </script>
 
 <template>
-  <section class="card coordinate-card" :class="{ 'compact-plot': compact }" aria-label="Room object positions">
+  <section class="card coordinate-card" :class="{ 'compact-plot': compact }" aria-label="Vị trí vật thể trong phòng">
     <header class="section-header">
       <div>
-        <h2>Object positions</h2>
-        <p class="meta-text">{{ validObjects.length }} {{ validObjects.length === 1 ? 'object' : 'objects' }} plotted at saved coordinates</p>
+        <h2>Vị trí vật thể</h2>
+        <p class="meta-text">{{ validObjects.length }} vật thể đã hiển thị theo tọa độ đã lưu</p>
       </div>
       <span class="map-mark" aria-hidden="true"><AppIcon name="room" /></span>
     </header>
@@ -151,11 +151,11 @@ watch(() => props.selectedId, () => { openGroup.value = null; });
     <div v-else class="plot empty-plot">
       <div class="empty-plot-message">
         <AppIcon name="room" />
-        <p class="meta-text">No saved object positions in this room.</p>
+        <p class="meta-text">Chưa có vật thể nào có tọa độ trong phòng này.</p>
       </div>
     </div>
 
-    <p v-if="unavailable" class="warn-banner">{{ unavailable }} {{ unavailable === 1 ? 'object has' : 'objects have' }} unavailable coordinates.</p>
+    <p v-if="unavailable" class="warn-banner">{{ unavailable }} vật thể chưa có tọa độ hợp lệ.</p>
 
     <div v-if="selected || markers.length" class="position-detail">
       <div v-if="selected" class="plot-selection" role="status">
@@ -165,7 +165,7 @@ watch(() => props.selectedId, () => { openGroup.value = null; });
           <p class="meta-text">{{ OBJECT_TYPE_LABELS[selected.type] }} · {{ coordinatesText(selected) }}</p>
         </div>
       </div>
-      <p v-else-if="!group" class="meta-text">Select a marker to inspect the objects at that position.</p>
+      <p v-else-if="!group" class="meta-text">Chọn một điểm đánh dấu để xem vật thể tại vị trí đó.</p>
       <div v-if="group" class="position-group">
         <p class="meta-text">{{ markerLabel(group) }}</p>
         <ul class="position-objects">
@@ -177,7 +177,7 @@ watch(() => props.selectedId, () => { openGroup.value = null; });
             </button>
           </li>
         </ul>
-        <ListPagination v-model="groupPage" label="Marker object pages"
+        <ListPagination v-model="groupPage" label="Phân trang vật thể tại điểm"
           :total="count" :start="start" :end="end" :pages="pageCount" />
       </div>
     </div>

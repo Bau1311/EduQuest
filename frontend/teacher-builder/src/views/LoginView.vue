@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiClientError } from '../api/client';
 import FormField from '../components/FormField.vue';
+import { vi } from '../i18n';
 import { useAuthStore } from '../stores/authStore';
 
 const router = useRouter();
@@ -22,8 +23,8 @@ async function handleSubmit(): Promise<void> {
 
   if (!email.value.trim() || !password.value) {
     fieldErrors.value = {
-      email: !email.value.trim() ? ['Enter your email address.'] : [],
-      password: !password.value ? ['Enter your password.'] : [],
+      email: !email.value.trim() ? [vi.auth.enterEmail] : [],
+      password: !password.value ? [vi.auth.enterPassword] : [],
     };
     return;
   }
@@ -35,7 +36,7 @@ async function handleSubmit(): Promise<void> {
     await router.push({ name: 'home' });
   } catch (err) {
     errorMessage.value =
-      err instanceof ApiClientError ? err.message : 'Unable to sign in.';
+      err instanceof ApiClientError ? err.message : vi.auth.unableToSignIn;
     if (err instanceof ApiClientError && err.status === 422) fieldErrors.value = err.fieldErrors;
   } finally {
     isSubmitting.value = false;
@@ -46,26 +47,26 @@ async function handleSubmit(): Promise<void> {
 <template>
   <main class="login-page">
   <section class="login-card" aria-labelledby="login-title">
-    <div class="login-brand"><span aria-hidden="true">E</span> EduQuest Teacher Builder</div>
-    <h1 id="login-title">Sign in</h1>
-    <p class="subtitle">Use your EduQuest account to open the teaching workspace.</p>
+    <div class="login-brand"><span aria-hidden="true">E</span> {{ vi.brand.loginTitle }}</div>
+    <h1 id="login-title">{{ vi.auth.signInHeading }}</h1>
+    <p class="subtitle">{{ vi.auth.signInSubtitle }}</p>
     <p v-if="errorMessage" role="alert" class="error-banner">{{ errorMessage }}</p>
     <form @submit.prevent="handleSubmit">
-      <FormField v-slot="{ input }" label="Email" :error="fieldErrors.email?.[0]">
+      <FormField v-slot="{ input }" :label="vi.auth.email" :error="fieldErrors.email?.[0]">
         <input v-bind="input" v-model="email" type="email" autocomplete="username" :disabled="isSubmitting" />
       </FormField>
-      <FormField v-slot="{ input }" label="Password" :error="fieldErrors.password?.[0]">
+      <FormField v-slot="{ input }" :label="vi.auth.password" :error="fieldErrors.password?.[0]">
         <div class="password-control">
           <input v-bind="input" v-model="password" :type="showPassword ? 'text' : 'password'"
             autocomplete="current-password" :disabled="isSubmitting" />
           <button type="button" class="btn-secondary" :disabled="isSubmitting"
-            :aria-label="showPassword ? 'Hide password' : 'Show password'" @click="showPassword = !showPassword">
-            {{ showPassword ? 'Hide' : 'Show' }}
+            :aria-label="showPassword ? vi.auth.hidePassword : vi.auth.showPassword" @click="showPassword = !showPassword">
+            {{ showPassword ? vi.auth.hide : vi.auth.show }}
           </button>
         </div>
       </FormField>
       <button type="submit" class="btn-primary" :disabled="isSubmitting">
-        {{ isSubmitting ? 'Signing in...' : 'Sign In' }}
+        {{ isSubmitting ? vi.auth.signingIn : vi.auth.signIn }}
       </button>
     </form>
   </section>

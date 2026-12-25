@@ -1,4 +1,5 @@
 import { apiClient, ApiClientError } from './client';
+import { vi } from '../i18n';
 import type { ApiResponse, PaginationMeta } from '../types/api';
 
 /** Collect a complete, ordered list or fail if the pages cannot describe one. */
@@ -48,6 +49,6 @@ function inconsistentPages(): ApiClientError {
   return new ApiClientError(
     0,
     'INCONSISTENT_PAGINATION',
-    'The list could not be loaded in full. Reload it before continuing.',
+    vi.common.inconsistentPagination,
   );
 }

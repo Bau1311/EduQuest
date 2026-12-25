@@ -13,6 +13,7 @@ import JsonConfigField from '../components/JsonConfigField.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
+import { tf, vi } from '../i18n';
 import type { ChallengeAuthor, GameObject, Room, RoomPayload } from '../types/api';
 import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
 
@@ -47,8 +48,8 @@ function roomChanged(room: Room): boolean {
 }
 
 const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate } = useResourceRequest(roomIdentity, {
-  invalidMessage: 'Invalid game or room ID.',
-  loadMessage: 'Unable to load room.',
+  invalidMessage: vi.roomEditor.invalidId,
+  loadMessage: vi.roomEditor.unableToLoad,
   async load({ gameId, roomId }, signal) {
     const [game, room] = await Promise.all([
       gamesApi.get(gameId, signal),
@@ -94,7 +95,7 @@ watch(
     } catch (error) {
       if (controller.signal.aborted) return;
       challenges.value = [];
-      challengesError.value = requestMessage(error, 'Unable to load challenges.');
+      challengesError.value = requestMessage(error, vi.roomEditor.unableToLoadChallenges);
     }
   },
   { immediate: true },
@@ -117,7 +118,7 @@ function handleSaveRoom(): void {
   if (editForm.name !== saved.name) {
     const name = editForm.name.trim();
     if (!name) {
-      fieldErrors.value = { name: ['Enter a room name.'] };
+      fieldErrors.value = { name: [vi.roomEditor.enterRoomName] };
       return;
     }
     changes.name = name;
@@ -137,9 +138,9 @@ function handleSaveRoom(): void {
   void mutate('save', ({ identity }) => roomsApi.update(identity.gameId, identity.roomId, changes), ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, room: updated };
     fillRoom(updated);
-    saveMessage.value = 'Room saved.';
+    saveMessage.value = vi.roomEditor.saved;
   }, (error) => {
-    saveError.value = requestMessage(error, 'Unable to save room.');
+    saveError.value = requestMessage(error, vi.roomEditor.unableToSave);
     fieldErrors.value = validationErrors(error);
   });
 }
@@ -149,21 +150,21 @@ function handleSaveRoom(): void {
   <AppLayout>
     <BreadcrumbNav
       :items="[
-        { label: 'Games', to: '/games' },
+        { label: vi.nav.games, to: '/games' },
         ...(game
           ? [
-              { label: `Course #${game.course_id}`, to: `/courses/${game.course_id}` },
+              { label: tf(vi.dashboard.courseLabel, { id: game.course_id }), to: `/courses/${game.course_id}` },
               { label: game.title, to: `/games/${game.id}` },
             ]
           : []),
-        { label: room ? room.name : 'Room Editor' },
+        { label: room ? room.name : vi.roomEditor.breadcrumbFallback },
       ]"
     />
 
-    <p v-if="loading && !room" class="card empty-state" role="status">Loading room editor…</p>
+    <p v-if="loading && !room" class="card empty-state" role="status">{{ vi.roomEditor.loading }}</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
-      <button v-if="roomIdentity" type="button" class="btn-secondary" @click="reload">Retry</button>
+      <button v-if="roomIdentity" type="button" class="btn-secondary" @click="reload">{{ vi.common.retry }}</button>
     </div>
 
     <template v-if="game && room">
@@ -172,45 +173,45 @@ function handleSaveRoom(): void {
           <div class="title-wrap">
             <h1>{{ room.name }}</h1>
             <StatusBadge :status="game.status" />
-            <span v-if="isDirty" class="editor-dirty" role="status">Unsaved room changes</span>
-            <span v-if="objectDirty" class="editor-dirty" role="status">Unsaved object changes</span>
+            <span v-if="isDirty" class="editor-dirty" role="status">{{ vi.roomEditor.unsavedRoom }}</span>
+            <span v-if="objectDirty" class="editor-dirty" role="status">{{ vi.roomEditor.unsavedObject }}</span>
           </div>
           <p>{{ game.title }}</p>
         </div>
         <div class="actions-row">
           <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-secondary">
-            Back to game workspace
+            {{ vi.roomEditor.backToWorkspace }}
           </RouterLink>
           <button v-if="isDraft" type="submit" form="room-details-form" class="btn-primary"
             :disabled="!canMutate || !isDirty" @click="inspector = 'room'">
-            {{ pending === 'save' ? 'Saving…' : 'Save room changes' }}
+            {{ pending === 'save' ? vi.common.saving : vi.roomEditor.saveRoom }}
           </button>
         </div>
       </header>
-      <p v-if="!isDraft" class="info-banner">This {{ game.status }} game is read-only. You can inspect the room and its objects.</p>
+      <p v-if="!isDraft" class="info-banner">{{ tf(vi.roomEditor.readOnlyNotice, { status: vi.status[game.status] ?? game.status }) }}</p>
       <GameObjectEditorPanel :key="`${game.id}:${room.id}`" v-model:inspector="inspector"
         :game-id="game.id" :room-id="room.id" :is-draft="isDraft" :disabled="!canMutate"
         @dirty-change="objectDirty = $event" @objects-change="roomObjects = $event" @refresh-room="reload">
         <template #room-inspector>
-          <h2 class="section-header">Room inspector</h2>
+          <h2 class="section-header">{{ vi.roomEditor.inspectorHeading }}</h2>
 
           <p v-if="saveMessage" role="status" class="success-banner">{{ saveMessage }}</p>
           <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
 
-          <form id="room-details-form" aria-label="Room details" @submit.prevent="handleSaveRoom">
-            <FormField v-slot="{ input }" label="Room name" :error="fieldErrors.name?.[0]">
+          <form id="room-details-form" aria-label="Thông tin phòng" @submit.prevent="handleSaveRoom">
+            <FormField v-slot="{ input }" :label="vi.roomEditor.roomName" :error="fieldErrors.name?.[0]">
               <input v-bind="input" v-model="editForm.name" type="text" maxlength="255" :readonly="!isDraft || !canMutate" />
             </FormField>
-            <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
+            <FormField v-slot="{ input }" :label="vi.roomEditor.description" :error="fieldErrors.description?.[0]">
               <textarea v-bind="input" v-model="editForm.description" rows="3" maxlength="5000" :readonly="!isDraft || !canMutate" />
             </FormField>
-            <JsonConfigField v-model="editForm.layoutText" label="Layout JSON"
-              help="Use null for no layout. An empty object may be returned as an empty array after saving."
+            <JsonConfigField v-model="editForm.layoutText" :label="vi.roomEditor.layoutJson"
+              :help="vi.roomEditor.layoutHelp"
               :error="fieldErrors.layout?.[0]" :readonly="!isDraft || !canMutate" />
             <div v-if="isDirty" class="actions-row">
-              <p v-if="!isDraft" class="note">Your unsaved room details are retained here for copying.</p>
+              <p v-if="!isDraft" class="note">{{ vi.roomEditor.readOnlyDraftNote }}</p>
               <button type="button" class="btn-secondary" :disabled="pending !== null" @click="discardRoomDraft">
-                Discard room draft
+                {{ vi.roomEditor.discardRoomDraft }}
               </button>
             </div>
           </form>

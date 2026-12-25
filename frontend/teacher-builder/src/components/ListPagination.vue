@@ -5,11 +5,11 @@ defineProps<{ label: string; total: number; start: number; end: number; pages: n
 
 <template>
   <nav v-if="pages > 1" class="pagination" :aria-label="label">
-    <p role="status">{{ start + 1 }}–{{ end }} of {{ total }} <span class="visually-hidden">results</span></p>
+    <p role="status">{{ start + 1 }}–{{ end }} / {{ total }} <span class="visually-hidden">kết quả</span></p>
     <div class="actions-row">
-      <button type="button" class="btn-secondary" :disabled="page <= 1" @click="page -= 1">Previous</button>
+      <button type="button" class="btn-secondary" :disabled="page <= 1" @click="page -= 1">Trước</button>
       <span class="meta-text">{{ page }} / {{ pages }}</span>
-      <button type="button" class="btn-secondary" :disabled="page >= pages" @click="page += 1">Next</button>
+      <button type="button" class="btn-secondary" :disabled="page >= pages" @click="page += 1">Sau</button>
     </div>
   </nav>
 </template>

@@ -19,7 +19,7 @@ watch(() => props.error, (error) => {
 
 <template>
   <details class="advanced-json" :open="expanded" @toggle="expanded = ($event.currentTarget as HTMLDetailsElement).open">
-    <summary>Advanced <span class="meta-text">{{ label }}</span></summary>
+    <summary>Nâng cao <span class="meta-text">{{ label }}</span></summary>
     <FormField v-slot="{ input }" :label="label" :hint="help" :error="error">
       <textarea v-bind="input" v-model="text" class="mono" :aria-label="label" :rows="rows ?? 4"
         :readonly="readonly" :disabled="disabled" spellcheck="false" />

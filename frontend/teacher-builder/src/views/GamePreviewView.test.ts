@@ -132,14 +132,14 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
 
     expect(wrapper.text()).toContain('Entry Hall');
     expect(wrapper.text()).toContain('North Door');
-    expect(wrapper.text()).toContain('Challenge previews are unavailable');
+    expect(wrapper.text()).toContain('chỉnh sửa chi tiết thử thách');
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
 
     await wrapper.find('[data-testid="preview-publish-btn"]').trigger('click');
     await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Game published successfully.');
+    expect(wrapper.text()).toContain('Đã xuất bản trò chơi thành công.');
   });
 
   it('preserves room sequence across pages and reports incomplete object totals until retry succeeds', async () => {
@@ -175,11 +175,11 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     await flushPromises();
 
     expect(wrapper.findAll('.sequence-name').map((item) => item.text())).toEqual(['First room', 'Second room']);
-    expect(wrapper.get('[aria-label="Structure summary"]').text()).toContain('Rooms: 2');
-    expect(wrapper.get('[aria-label="Structure summary"]').text()).toContain('Object total: unavailable');
+    expect(wrapper.get('[aria-label="Tóm tắt cấu trúc"]').text()).toContain('Phòng: 2');
+    expect(wrapper.get('[aria-label="Tóm tắt cấu trúc"]').text()).toContain('Tổng số vật thể: chưa khả dụng');
     expect(wrapper.text()).toContain('Later console');
     expect(wrapper.find('a[href="/games/7/rooms/3"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Server readiness checks are unavailable');
+    expect(wrapper.text()).toContain('Kiểm tra sẵn sàng tự động sẽ được bổ sung sau');
     expect(wrapper.text()).not.toContain('Ready to publish');
     await wrapper.get('[data-testid="preview-publish-btn"]').trigger('click');
     await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
@@ -193,7 +193,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     retrySucceeded = true;
     await laterRoom.get('button').trigger('click');
     await flushPromises();
-    expect(wrapper.get('[aria-label="Structure summary"]').text()).toContain('Objects: 3');
+    expect(wrapper.get('[aria-label="Tóm tắt cấu trúc"]').text()).toContain('Vật thể: 3');
     expect(wrapper.text()).toContain('Recovered terminal');
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
     wrapper.unmount();

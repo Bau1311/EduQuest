@@ -1,16 +1,7 @@
+import { tf, vi } from '../i18n';
 import type { GameObject, GameObjectType } from '../types/api';
 
-export const OBJECT_TYPE_LABELS: Record<GameObjectType, string> = {
-  door: 'Door',
-  chest: 'Chest',
-  key: 'Key',
-  note: 'Note',
-  book: 'Book',
-  switch: 'Switch',
-  npc: 'Character',
-  terminal: 'Terminal',
-  prop: 'Prop',
-};
+export const OBJECT_TYPE_LABELS: Record<GameObjectType, string> = vi.objectEditor.types;
 
 export const OBJECT_COORDINATE_MIN = -10_000;
 export const OBJECT_COORDINATE_MAX = 100_000;
@@ -27,6 +18,6 @@ export interface ObjectDraft {
 
 export function coordinatesText(object: Pick<PositionedObject, 'x' | 'y'>): string {
   return Number.isFinite(object.x) && Number.isFinite(object.y)
-    ? `X ${object.x} · Y ${object.y}`
-    : 'Coordinates unavailable';
+    ? tf(vi.objectEditor.coordinatesFormat, { x: object.x, y: object.y })
+    : vi.objectEditor.coordinatesUnavailable;
 }

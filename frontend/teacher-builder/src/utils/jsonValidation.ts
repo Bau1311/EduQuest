@@ -1,3 +1,5 @@
+import { tf, vi } from '../i18n';
+
 const MAX_JSON_BYTES = 16384;
 const MAX_JSON_DEPTH = 4;
 const UNSAFE_PATTERN = /<\s*script|javascript:|on(?:error|load|click|mouseover)\s*=/i;
@@ -50,14 +52,14 @@ function validateDocument<Value extends OpaqueJson>(
   if (!trimmed) {
     return allowEmpty
       ? { valid: true, parsed: null, error: null }
-      : { valid: false, parsed: null, error: 'Configuration JSON is required.' };
+      : { valid: false, parsed: null, error: 'Vui lòng nhập cấu hình JSON.' };
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { valid: false, parsed: null, error: 'Invalid JSON syntax.' };
+    return { valid: false, parsed: null, error: vi.json.invalidSyntax };
   }
 
   if (!accepts(parsed)) {
@@ -69,7 +71,7 @@ function validateDocument<Value extends OpaqueJson>(
     return {
       valid: false,
       parsed: null,
-      error: `Configuration exceeds ${MAX_JSON_BYTES} bytes limit.`,
+      error: tf(vi.json.exceedsMaxBytes, { max: MAX_JSON_BYTES }),
     };
   }
 
@@ -77,7 +79,7 @@ function validateDocument<Value extends OpaqueJson>(
     return {
       valid: false,
       parsed: null,
-      error: `Configuration exceeds maximum nesting depth of ${MAX_JSON_DEPTH}.`,
+      error: tf(vi.json.exceedsMaxDepth, { max: MAX_JSON_DEPTH }),
     };
   }
 
@@ -85,7 +87,7 @@ function validateDocument<Value extends OpaqueJson>(
     return {
       valid: false,
       parsed: null,
-      error: 'Configuration contains prohibited script or event handler content.',
+      error: vi.json.prohibitedScript,
     };
   }
 
@@ -99,7 +101,7 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function validateJsonConfigText(raw: string, allowEmpty = true): JsonValidationResult {
-  return validateDocument(raw, allowEmpty, isJsonObject, 'Configuration must be a JSON object.');
+  return validateDocument(raw, allowEmpty, isJsonObject, vi.json.mustBeObject);
 }
 
 /** Room and object resources accept opaque JSON objects, arrays, and null. */
@@ -108,7 +110,7 @@ export function validateOpaqueJson(raw: string): JsonValidationResult<OpaqueJson
     raw.trim() === 'null' ? '' : raw,
     true,
     (value): value is OpaqueJson => isJsonObject(value) || Array.isArray(value),
-    'Enter a JSON object, array, or null.',
+    vi.json.mustBeObjectArrayOrNull,
   );
 }
 

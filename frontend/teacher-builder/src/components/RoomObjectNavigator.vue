@@ -56,55 +56,55 @@ function canMove(id: number, direction: -1 | 1): boolean {
   <section id="room-objects" class="card object-navigator" aria-labelledby="room-objects-heading" tabindex="-1">
     <header class="section-header">
       <div class="title-wrap">
-        <h2 id="room-objects-heading">Objects</h2>
+        <h2 id="room-objects-heading">Vật thể</h2>
         <span v-if="!loading && !loadError" class="object-count">{{ objects.length }}</span>
       </div>
       <button v-if="draftGame" type="button" class="btn-primary navigator-add" :disabled="!canEdit" @click="emit('add')">
-        <AppIcon name="plus" /> Add object
+        <AppIcon name="plus" /> Thêm vật thể
       </button>
     </header>
 
-    <p v-if="loading" class="meta-text" role="status">Loading objects…</p>
+    <p v-if="loading" class="meta-text" role="status">Đang tải vật thể…</p>
     <div v-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
-      <button type="button" class="btn-secondary" :disabled="loading || updating" @click="emit('retry')">Retry objects</button>
+      <button type="button" class="btn-secondary" :disabled="loading || updating" @click="emit('retry')">Tải lại vật thể</button>
     </div>
     <p v-if="feedback" class="warn-banner" role="status">{{ feedback }}</p>
-    <p v-if="updating" class="meta-text" role="status">Updating objects…</p>
+    <p v-if="updating" class="meta-text" role="status">Đang cập nhật vật thể…</p>
 
     <div v-if="objects.length" class="navigator-filters">
-      <CatalogSearch v-model="search" label="Search room objects" placeholder="Search objects" />
-      <select v-model="type" aria-label="Filter objects by type">
-        <option value="">All object types</option>
+      <CatalogSearch v-model="search" label="Tìm vật thể trong phòng" placeholder="Tìm vật thể" />
+      <select v-model="type" aria-label="Lọc vật thể theo loại">
+        <option value="">Tất cả loại vật thể</option>
         <option v-for="(label, code) in OBJECT_TYPE_LABELS" :key="code" :value="code">{{ label }}</option>
       </select>
     </div>
 
-    <p v-if="!loading && !loadError && !objects.length" class="empty-state">No objects in this room yet.</p>
-    <p v-else-if="objects.length && !count" class="empty-state">No objects match these filters.</p>
-    <ul v-if="visible.length" class="object-list" aria-label="Objects in room order">
+    <p v-if="!loading && !loadError && !objects.length" class="empty-state">Chưa có vật thể nào trong phòng này.</p>
+    <p v-else-if="objects.length && !count" class="empty-state">Không có vật thể nào khớp bộ lọc.</p>
+    <ul v-if="visible.length" class="object-list" aria-label="Vật thể theo thứ tự phòng">
       <li v-for="object in visible" :key="object.id" class="object-row" :class="{ 'is-selected': selectedId === object.id }">
         <button type="button" class="object-select" :aria-pressed="selectedId === object.id" :disabled="!canInspect"
-          :aria-label="`${draftGame ? 'Edit' : 'Inspect'} ${object.name}`" @click="emit('select', object.id)">
+          :aria-label="`${draftGame ? 'Chỉnh sửa' : 'Xem'} ${object.name}`" @click="emit('select', object.id)">
           <span class="object-icon"><AppIcon :name="object.type" /></span>
           <span class="object-label">
             <strong>{{ object.name }}</strong>
             <small>{{ OBJECT_TYPE_LABELS[object.type] }} · {{ coordinatesText(object) }}</small>
           </span>
-          <span class="meta-text object-order" :aria-label="`Order ${object.sort_order}`">#{{ object.sort_order }}</span>
+          <span class="meta-text object-order" :aria-label="`Thứ tự ${object.sort_order}`">#{{ object.sort_order }}</span>
         </button>
         <div v-if="draftGame && selectedId === object.id" class="object-actions">
           <button type="button" class="icon-button" :disabled="!canMove(object.id, -1)"
-            :aria-label="`Move ${object.name} up`" @click="emit('move', object.id, -1)">↑</button>
+            :aria-label="`Đưa ${object.name} lên`" @click="emit('move', object.id, -1)">↑</button>
           <button type="button" class="icon-button" :disabled="!canMove(object.id, 1)"
-            :aria-label="`Move ${object.name} down`" @click="emit('move', object.id, 1)">↓</button>
+            :aria-label="`Đưa ${object.name} xuống`" @click="emit('move', object.id, 1)">↓</button>
           <button type="button" class="btn-danger-sm" :disabled="!canEdit"
-            :aria-label="`Delete ${object.name}`" @click="emit('delete', object.id)">Delete</button>
+            :aria-label="`Xóa ${object.name}`" @click="emit('delete', object.id)">Xóa</button>
         </div>
       </li>
     </ul>
-    <p v-if="draftGame && selectedId !== null && (search || type)" class="meta-text order-note">Moves use the full room order.</p>
-    <ListPagination v-model="page" label="Room object pages" :total="count" :start="start" :end="end" :pages="pageCount" />
+    <p v-if="draftGame && selectedId !== null && (search || type)" class="meta-text order-note">Thay đổi thứ tự áp dụng trên toàn bộ phòng.</p>
+    <ListPagination v-model="page" label="Phân trang vật thể trong phòng" :total="count" :start="start" :end="end" :pages="pageCount" />
   </section>
 </template>
 

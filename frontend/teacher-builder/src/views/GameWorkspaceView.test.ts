@@ -96,7 +96,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
     await flushPromises();
 
     expect(wrapper.find('[data-testid="readonly-banner"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Game published.');
+    expect(wrapper.text()).toContain('Đã xuất bản trò chơi thành công.');
   });
 
   it('shows backend error when unauthorized or lifecycle transition fails', async () => {

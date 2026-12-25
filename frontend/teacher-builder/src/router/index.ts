@@ -1,5 +1,6 @@
 import { createMemoryHistory, createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { confirmDiscardChanges } from '../composables/useUnsavedGuard';
+import { vi } from '../i18n';
 import { useAuthStore } from '../stores/authStore';
 import type { UserRole } from '../types/api';
 import CourseDetailView from '../views/CourseDetailView.vue';
@@ -90,7 +91,7 @@ export function createAppRouter(useMemory = false) {
       Object.keys(from.params).some((key) => to.params[key] !== from.params[key]);
     return !changesResource || confirmDiscardChanges(
       appRouter,
-      'You have unsaved changes. Leave this page without saving?',
+      vi.common.leaveConfirm,
     );
   });
 

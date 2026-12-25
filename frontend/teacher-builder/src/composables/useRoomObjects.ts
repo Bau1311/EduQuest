@@ -3,6 +3,7 @@ import { ApiClientError } from '../api/client';
 import { objectsApi } from '../api/objects';
 import { moveSibling } from '../api/reorder';
 import type { GameObject, GameObjectPayload } from '../types/api';
+import { vi } from '../i18n';
 import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
 import { OBJECT_COORDINATE_MAX, OBJECT_COORDINATE_MIN, type ObjectDraft } from '../utils/objectPresentation';
 import { requestMessage, useResourceRequest, validationErrors } from './useResourceRequest';
@@ -71,7 +72,7 @@ export function useRoomObjects(
 
   const { data, accessLost, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(roomId, {
     load: loadObjects,
-    loadMessage: 'Unable to load room objects.',
+    loadMessage: vi.objectEditor.unableToLoad,
     loaded: reconcileSelection,
     reset() {
       fill(null);
@@ -89,7 +90,7 @@ export function useRoomObjects(
     const object = objects.value.find((item) => item.id === id);
     if (!canInspect.value || !object) return false;
     if (editingId.value === id) return true;
-    if (isDirty.value && !window.confirm('Discard unsaved object changes and select this object?')) return false;
+    if (isDirty.value && !window.confirm('Hủy các thay đổi vật thể chưa lưu và chọn vật thể này?')) return false;
     fill('edit', object);
     return true;
   }
@@ -97,7 +98,7 @@ export function useRoomObjects(
   function addObject(): boolean {
     if (!canEdit.value) return false;
     if (mode.value === 'create') return true;
-    if (isDirty.value && !window.confirm('Discard unsaved object changes and add a new object?')) return false;
+    if (isDirty.value && !window.confirm('Hủy các thay đổi vật thể chưa lưu và thêm vật thể mới?')) return false;
     fill('create');
     return true;
   }
@@ -113,8 +114,8 @@ export function useRoomObjects(
     fields.value = {};
     error.value = success.value = null;
     const { name, type, x, y, configText } = draft.value;
-    const coordinateMessage = `Enter a whole number from ${OBJECT_COORDINATE_MIN} to ${OBJECT_COORDINATE_MAX}.`;
-    if (!name.trim()) fields.value.name = ['Enter an object name.'];
+    const coordinateMessage = `Nhập số nguyên từ ${OBJECT_COORDINATE_MIN} đến ${OBJECT_COORDINATE_MAX}.`;
+    if (!name.trim()) fields.value.name = ['Vui lòng nhập tên vật thể.'];
     if (!validCoordinate(x)) fields.value.x = [coordinateMessage];
     if (!validCoordinate(y)) fields.value.y = [coordinateMessage];
     if (!name.trim() || !validCoordinate(x) || !validCoordinate(y)) return;
@@ -143,9 +144,9 @@ export function useRoomObjects(
         : [...snapshot, saved];
       data.value = items.sort((a, b) => a.sort_order - b.sort_order);
       fill('edit', saved);
-      success.value = id === null ? 'Object added.' : 'Object saved.';
+      success.value = id === null ? vi.objectEditor.createdSuccess : vi.objectEditor.savedSuccess;
     }, (reason) => {
-      fail(reason, 'Unable to save object.', error);
+      fail(reason, vi.objectEditor.unableToSave, error);
       fields.value = validationErrors(reason);
     });
   }
@@ -164,7 +165,7 @@ export function useRoomObjects(
       data.value = items;
       reconcileSelection(items);
       if (changed) listFeedback.value = 'The object order changed. Review the list and try the move again.';
-    }, (reason) => fail(reason, 'Unable to reorder objects. Review the list before retrying.', listFeedback), true);
+    }, (reason) => fail(reason, vi.objectEditor.unableToReorder, listFeedback), true);
   }
 
   function requestDelete(id: number): void {
@@ -181,7 +182,7 @@ export function useRoomObjects(
       deleteId.value = null;
     }, (reason) => {
       deleteId.value = null;
-      fail(reason, 'Unable to delete object.', listFeedback);
+      fail(reason, vi.objectEditor.unableToDelete, listFeedback);
     });
   }
 

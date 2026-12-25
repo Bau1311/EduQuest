@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { confirmDiscardChanges } from '../composables/useUnsavedGuard';
+import { vi } from '../i18n';
 import { useAuthStore } from '../stores/authStore';
 import AppIcon from './AppIcon.vue';
 
@@ -13,9 +14,9 @@ const canAuthor = computed(() => authStore.hasRole(['teacher', 'admin']));
 const menuOpen = ref(false);
 const menuButton = ref<HTMLButtonElement | null>(null);
 const sections = [
-  { name: 'home', label: 'Overview', icon: 'overview', routes: ['home'] },
-  { name: 'courses', label: 'Courses', icon: 'courses', routes: ['courses', 'course-detail'] },
-  { name: 'games', label: 'Games', icon: 'games', routes: ['games', 'game-workspace', 'room-editor', 'game-preview'] },
+  { name: 'home', label: vi.nav.overview, icon: 'overview', routes: ['home'] },
+  { name: 'courses', label: vi.nav.courses, icon: 'courses', routes: ['courses', 'course-detail'] },
+  { name: 'games', label: vi.nav.games, icon: 'games', routes: ['games', 'game-workspace', 'room-editor', 'game-preview'] },
 ] as const;
 const currentSection = computed(() => sections.find((section) =>
   section.routes.some((name) => name === route.name),
@@ -32,29 +33,29 @@ function closeMenu(): void {
 }
 
 async function handleLogout(): Promise<void> {
-  if (!confirmDiscardChanges(router, 'Sign out and discard your unsaved changes?')) return;
+  if (!confirmDiscardChanges(router, vi.nav.signOutConfirm)) return;
   await authStore.logout();
 }
 </script>
 
 <template>
   <div class="app-layout" @keydown.esc="closeMenu">
-    <a class="skip-link" href="#workspace-content">Skip to content</a>
+    <a class="skip-link" href="#workspace-content">{{ vi.common.skipToContent }}</a>
 
     <header class="topbar">
       <button v-if="canAuthor" ref="menuButton" type="button" class="icon-button menu-toggle"
-        aria-label="Workspace navigation" aria-controls="workspace-navigation" :aria-expanded="menuOpen"
+        :aria-label="vi.nav.workspaceNavigation" aria-controls="workspace-navigation" :aria-expanded="menuOpen"
         @click="menuOpen = !menuOpen">
         <AppIcon name="menu" />
       </button>
-      <p class="topbar-title">{{ currentSection?.label ?? 'Teacher Builder' }}</p>
+      <p class="topbar-title">{{ currentSection?.label ?? vi.brand.subtitle }}</p>
       <div class="account">
         <span v-if="initials" class="avatar" aria-hidden="true">{{ initials }}</span>
         <div v-if="user" class="account-label">
           <strong>{{ user.name }}</strong>
-          <span>{{ user.role }}</span>
+          <span>{{ vi.roles[user.role] ?? user.role }}</span>
         </div>
-        <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" @click="handleLogout">
+        <button type="button" class="icon-button" :aria-label="vi.nav.signOut" :title="vi.nav.signOut" @click="handleLogout">
           <AppIcon name="signout" />
         </button>
       </div>
@@ -63,9 +64,9 @@ async function handleLogout(): Promise<void> {
     <aside id="workspace-navigation" class="sidebar" :class="{ 'menu-open': menuOpen }">
       <RouterLink to="/" class="brand">
         <span class="brand-mark" aria-hidden="true">E</span>
-        <span><strong>EduQuest</strong><small>Teacher Builder</small></span>
+        <span><strong>{{ vi.brand.name }}</strong><small>{{ vi.brand.subtitle }}</small></span>
       </RouterLink>
-      <nav v-if="canAuthor" aria-label="Workspace">
+      <nav v-if="canAuthor" :aria-label="vi.nav.workspace">
         <RouterLink v-for="item in sections" :key="item.name" :to="{ name: item.name }"
           class="nav-link" :class="{ 'is-current': currentSection?.name === item.name }"
           :aria-current="route.name === item.name ? 'page' : currentSection?.name === item.name ? 'location' : undefined">

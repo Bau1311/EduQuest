@@ -51,11 +51,11 @@ it('opens catalog links, tracks the current section, and filters across API and 
   await router.push('/courses');
   const wrapper = mount(App, { global: { plugins: [router] } });
   await flushPromises();
-  const nav = wrapper.get('nav[aria-label="Workspace"]');
+  const nav = wrapper.get('nav[aria-label="Không gian làm việc"]');
   expect(nav.get('a[href="/courses"]').attributes('aria-current')).toBe('page');
   expect(fetch.mock.calls.some(([url]) => url.includes('/games'))).toBe(false);
 
-  const toggle = wrapper.get('button[aria-label="Workspace navigation"]');
+  const toggle = wrapper.get('button[aria-label="Điều hướng không gian làm việc"]');
   await toggle.trigger('click');
   expect(toggle.attributes('aria-expanded')).toBe('true');
   await toggle.trigger('keydown', { key: 'Escape' });
@@ -64,16 +64,16 @@ it('opens catalog links, tracks the current section, and filters across API and 
   await nav.get('a[href="/games"]').trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.name).toBe('games');
-  expect(wrapper.get('button[aria-label="Workspace navigation"]').attributes('aria-expanded')).toBe('false');
-  expect(wrapper.get('nav[aria-label="Workspace"] a[href="/games"]').attributes('aria-current')).toBe('page');
+  expect(wrapper.get('button[aria-label="Điều hướng không gian làm việc"]').attributes('aria-expanded')).toBe('false');
+  expect(wrapper.get('nav[aria-label="Không gian làm việc"] a[href="/games"]').attributes('aria-current')).toBe('page');
   expect(wrapper.find('.game-list a[href="/games/10"]').exists()).toBe(false);
-  await wrapper.findAll('nav[aria-label="Game pages"] button')[1]!.trigger('click');
+  await wrapper.findAll('nav[aria-label="Phân trang trò chơi"] button')[1]!.trigger('click');
   expect(wrapper.get('.game-list a[href="/games/10"]').text()).toBe('Escape room 10');
 
-  await wrapper.get('input[aria-label="Search games"]').setValue('Robotics');
+  await wrapper.get('input[aria-label="Tìm kiếm trò chơi"]').setValue('Robotics');
   expect(wrapper.findAll('.game-list li')).toHaveLength(1);
   expect(wrapper.get('.game-list a[href="/games/10"]').text()).toBe('Escape room 10');
-  expect(wrapper.find('nav[aria-label="Game pages"]').exists()).toBe(false);
+  expect(wrapper.find('nav[aria-label="Phân trang trò chơi"]').exists()).toBe(false);
   wrapper.unmount();
 });
 
@@ -85,8 +85,8 @@ it('keeps authoring catalog navigation and data unavailable to student accounts'
   await router.push('/games');
   const wrapper = mount(App, { global: { plugins: [router] } });
   expect(router.currentRoute.value.name).toBe('home');
-  expect(wrapper.find('nav[aria-label="Workspace"]').exists()).toBe(false);
-  expect(wrapper.get('[data-testid="restricted-panel"]').text()).toContain('Access Restricted');
+  expect(wrapper.find('nav[aria-label="Không gian làm việc"]').exists()).toBe(false);
+  expect(wrapper.get('[data-testid="restricted-panel"]').text()).toContain('Không có quyền truy cập');
   expect(fetch).toHaveBeenCalledTimes(1);
   wrapper.unmount();
 });
@@ -112,7 +112,7 @@ it('opens the existing game creation form for the course selected from the catal
   await chooser.get('a[href="/courses/2?createGame=1"]').trigger('click');
   await flushPromises();
   expect(router.currentRoute.value.params.courseId).toBe('2');
-  expect(wrapper.find('form[aria-label="New game"]').exists()).toBe(true);
+  expect(wrapper.find('form[aria-label="Trò chơi mới"]').exists()).toBe(true);
   expect(fetch.mock.calls.some(([url]) => url.endsWith('/courses/2/games?page=1'))).toBe(true);
   wrapper.unmount();
 });
@@ -129,9 +129,9 @@ it('links blank login errors to the controls and prevents duplicate pending sign
   const password = wrapper.get('input[autocomplete="current-password"]');
   const describedBy = email.attributes('aria-describedby')!;
   expect(email.attributes('aria-invalid')).toBe('true');
-  expect(wrapper.get(`[id="${describedBy}"]`).text()).toBe('Enter your email address.');
+  expect(wrapper.get(`[id="${describedBy}"]`).text()).toBe('Vui lòng nhập địa chỉ email.');
   expect(fetch).not.toHaveBeenCalled();
-  await wrapper.get('button[aria-label="Show password"]').trigger('click');
+  await wrapper.get('button[aria-label="Hiện mật khẩu"]').trigger('click');
   expect(password.attributes('type')).toBe('text');
   await email.setValue('teacher@example.test');
   await password.setValue('bad-password');
