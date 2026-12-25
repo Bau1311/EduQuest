@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Engines\ChallengeEngine;
 use App\Enums\ChallengeStatus;
 use App\Enums\EnrollmentStatus;
 use App\Enums\GameSessionStatus;
@@ -195,6 +196,7 @@ class Phase10GameplayAuthorizationTest extends TestCase
             ->json('data.id');
 
         // 1. Unauthenticated
+        $this->flushHeaders();
         $this->app['auth']->forgetGuards();
         $this->postJson('/api/v1/sessions/'.$sessionId.'/interact', [
             'game_object_id' => $s['room1Object']->id,
@@ -372,7 +374,7 @@ class Phase10GameplayAuthorizationTest extends TestCase
         ]);
 
         // Re-check inside lock must reject Room 1 challenge even with stale in-memory session
-        $engine = app(\App\Engines\ChallengeEngine::class);
+        $engine = app(ChallengeEngine::class);
         $submitResult = $engine->submit($staleSession, $s['room1Challenge'], 'alpha', null, enforceRoomContext: true);
 
         $this->assertFalse($submitResult['ok'] ?? true);

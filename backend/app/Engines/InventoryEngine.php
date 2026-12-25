@@ -19,6 +19,7 @@ class InventoryEngine
         private readonly GameEngine $gameEngine,
         private readonly RuleEngine $ruleEngine,
     ) {}
+
     public function isCollectible(GameObject $object): bool
     {
         if ($object->type === GameObjectType::KEY) {

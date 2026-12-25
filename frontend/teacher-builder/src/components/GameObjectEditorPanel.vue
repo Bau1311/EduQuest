@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { routeId } from '../composables/useResourceRequest';
 import { useRoomObjects } from '../composables/useRoomObjects';
+import type { GameObject } from '../types/api';
 import ConfirmDialog from './ConfirmDialog.vue';
 import ObjectInspector from './ObjectInspector.vue';
 import RoomCanvas from './RoomCanvas.vue';
@@ -13,6 +14,7 @@ const inspector = defineModel<'room' | 'object'>('inspector', { required: true }
 const emit = defineEmits<{
   dirtyChange: [dirty: boolean];
   refreshRoom: [];
+  objectsChange: [objects: GameObject[]];
 }>();
 const route = useRoute();
 const roomId = computed(() =>
@@ -28,6 +30,7 @@ const {
 } = useRoomObjects(roomId, computed(() => props.isDraft && !props.disabled), () => emit('refreshRoom'));
 
 watch(isDirty, (dirty) => emit('dirtyChange', dirty), { immediate: true });
+watch(objects, (next) => emit('objectsChange', next), { immediate: true });
 watch([mode, accessLost], ([next, lost]) => {
   if (!next || lost) inspector.value = 'room';
 });

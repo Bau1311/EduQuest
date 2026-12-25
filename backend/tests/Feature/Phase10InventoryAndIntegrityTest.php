@@ -91,7 +91,7 @@ class Phase10InventoryAndIntegrityTest extends TestCase
         $goldDoor->room_id = $room1->id;
         $goldDoor->save();
 
-        $plainObject = new GameObject(['type' => 'clue', 'name' => 'Plain Note']);
+        $plainObject = new GameObject(['type' => 'note', 'name' => 'Plain Note']);
         $plainObject->room_id = $room1->id;
         $plainObject->save();
 
@@ -153,6 +153,7 @@ class Phase10InventoryAndIntegrityTest extends TestCase
             ->assertStatus(201)
             ->json('data.id');
 
+        $this->app['auth']->forgetGuards();
         $otherSessionId = $this->withHeader('Authorization', 'Bearer '.$s['otherToken'])
             ->postJson('/api/v1/games/'.$s['game']->id.'/sessions')
             ->assertStatus(201)

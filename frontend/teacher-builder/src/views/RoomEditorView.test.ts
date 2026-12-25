@@ -79,6 +79,7 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
           { status: 200 },
         ),
       )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
@@ -106,12 +107,11 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
 
     const wrapper = mount(RoomEditorView, { global: { plugins: [router] } });
     await flushPromises();
-    expect(wrapper.text()).toContain('Challenge authoring is unavailable');
-    const challengePanel = wrapper.get('.challenge-card');
-    expect(challengePanel.text()).toContain('CR-01 pending');
-    expect(challengePanel.find('fieldset[disabled] select').exists()).toBe(true);
-    expect(challengePanel.find('button[type="submit"]').exists()).toBe(false);
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
+    const challengePanel = wrapper.get('[data-testid="challenge-editor-panel"]');
+    expect(challengePanel.text()).toContain('Challenges (0)');
+    expect(challengePanel.find('input[aria-label="Challenge Title"]').exists()).toBe(true);
+    expect(challengePanel.find('button[type="submit"]').exists()).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(true);
     await wrapper.get('#room-objects .navigator-add').trigger('click');
 
     // Unsafe script in config is rejected client-side
@@ -127,5 +127,70 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
     await wrapper.get('form[aria-label="Object details"]').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('North Door');
+  });
+
+  it('creates, edits, and reloads challenges in RoomEditorView', async () => {
+    const savedChallenges: Array<Record<string, unknown>> = [];
+    fetchMock.mockImplementation(async (url, init) => {
+      const u = String(url);
+      const method = init?.method ?? 'GET';
+      if (u.includes('/games/7/rooms/3')) {
+        return Response.json({ data: { id: 3, game_id: 7, name: 'Entry Hall', description: null, sort_order: 1, layout: null } });
+      }
+      if (u.includes('/games/7')) {
+        return Response.json({ data: { id: 7, course_id: 10, title: 'Draft Escape', description: null, status: 'draft', version: 1, published_at: null } });
+      }
+      if (u.includes('/objects')) {
+        return Response.json({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } });
+      }
+      if (u.includes('/rooms/3/challenges') && method === 'GET') {
+        return Response.json({ data: savedChallenges, meta: { current_page: 1, last_page: 1, per_page: 25, total: savedChallenges.length } });
+      }
+      if (u.endsWith('/rooms/3/challenges') && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const created = { id: 91, room_id: 3, sort_order: 1, ...body };
+        savedChallenges.push(created);
+        return Response.json({ data: created }, { status: 201 });
+      }
+      if (u.endsWith('/rooms/3/challenges/91') && method === 'PATCH') {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        const existing = savedChallenges[0];
+        if (!existing) return Response.json({}, { status: 404 });
+        Object.assign(existing, body);
+        return Response.json({ data: existing });
+      }
+      return Response.json({}, { status: 404 });
+    });
+
+    const router = createAppRouter(true);
+    await router.push('/games/7/rooms/3');
+    await router.isReady();
+
+    const wrapper = mount(RoomEditorView, { global: { plugins: [router] } });
+    await flushPromises();
+
+    const panel = wrapper.get('[data-testid="challenge-editor-panel"]');
+    await panel.find('input[aria-label="Challenge Title"]').setValue('Cipher 1');
+    await panel.find('textarea[aria-label="Public Config JSON"]').setValue('{"prompt":"Decode"}');
+    await panel.find('textarea[aria-label="Secret Config JSON"]').setValue('{"correct_answer":"42"}');
+    await panel.find('form').trigger('submit');
+    await flushPromises();
+    expect(panel.text()).toContain('Challenges (1)');
+    expect(panel.text()).toContain('Cipher 1');
+
+    // Edit the challenge
+    const editBtn = panel.findAll('button').find((b) => b.text() === 'Edit');
+    expect(editBtn).toBeDefined();
+    await editBtn!.trigger('click');
+    await panel.find('input[aria-label="Challenge Title"]').setValue('Cipher 1 Updated');
+    await panel.find('form').trigger('submit');
+    await flushPromises();
+    expect(panel.text()).toContain('Cipher 1 Updated');
+
+    // Remount (reload room) and verify persisted challenge loads
+    wrapper.unmount();
+    const reloaded = mount(RoomEditorView, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(reloaded.get('[data-testid="challenge-editor-panel"]').text()).toContain('Cipher 1 Updated');
   });
 });

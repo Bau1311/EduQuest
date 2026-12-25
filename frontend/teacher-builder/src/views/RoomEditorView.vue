@@ -1,18 +1,19 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { gamesApi } from '../api/games';
+import { getAllPages } from '../api/pagination';
 import { roomsApi } from '../api/rooms';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
-import ChallengeAuthoringPanel from '../components/ChallengeAuthoringPanel.vue';
+import ChallengeEditorPanel from '../components/ChallengeEditorPanel.vue';
 import FormField from '../components/FormField.vue';
 import GameObjectEditorPanel from '../components/GameObjectEditorPanel.vue';
 import JsonConfigField from '../components/JsonConfigField.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
-import type { Room, RoomPayload } from '../types/api';
+import type { ChallengeAuthor, GameObject, Room, RoomPayload } from '../types/api';
 import { formatOpaqueJson, validateOpaqueJson } from '../utils/jsonValidation';
 
 const route = useRoute();
@@ -29,6 +30,9 @@ const saveError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
 const inspector = ref<'room' | 'object'>('room');
 const objectDirty = ref(false);
+const roomObjects = ref<GameObject[]>([]);
+const challenges = ref<ChallengeAuthor[]>([]);
+const challengesError = ref<string | null>(null);
 
 function fillRoom(room: Room): void {
   editForm.name = room.name;
@@ -64,6 +68,8 @@ const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate
     fieldErrors.value = {};
     inspector.value = 'room';
     objectDirty.value = false;
+    challenges.value = [];
+    challengesError.value = null;
   },
 });
 const game = computed(() => accessLost.value ? undefined : data.value?.game);
@@ -71,6 +77,28 @@ const room = computed(() => accessLost.value ? undefined : data.value?.room);
 const isDraft = computed(() => game.value?.status === 'draft');
 const isDirty = computed(() => room.value !== undefined && roomChanged(room.value));
 useUnsavedGuard(isDirty);
+
+watch(
+  () => room.value?.id,
+  async (nextRoomId, _prev, onCleanup) => {
+    if (!nextRoomId) {
+      challenges.value = [];
+      challengesError.value = null;
+      return;
+    }
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    challengesError.value = null;
+    try {
+      challenges.value = await getAllPages<ChallengeAuthor>(`/rooms/${nextRoomId}/challenges`, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      challenges.value = [];
+      challengesError.value = requestMessage(error, 'Unable to load challenges.');
+    }
+  },
+  { immediate: true },
+);
 
 function discardRoomDraft(): void {
   if (!room.value || pending.value) return;
@@ -162,7 +190,7 @@ function handleSaveRoom(): void {
       <p v-if="!isDraft" class="info-banner">This {{ game.status }} game is read-only. You can inspect the room and its objects.</p>
       <GameObjectEditorPanel :key="`${game.id}:${room.id}`" v-model:inspector="inspector"
         :game-id="game.id" :room-id="room.id" :is-draft="isDraft" :disabled="!canMutate"
-        @dirty-change="objectDirty = $event" @refresh-room="reload">
+        @dirty-change="objectDirty = $event" @objects-change="roomObjects = $event" @refresh-room="reload">
         <template #room-inspector>
           <h2 class="section-header">Room inspector</h2>
 
@@ -189,7 +217,14 @@ function handleSaveRoom(): void {
         </template>
       </GameObjectEditorPanel>
 
-      <ChallengeAuthoringPanel />
+      <p v-if="challengesError" role="alert" class="error-banner">{{ challengesError }}</p>
+      <ChallengeEditorPanel
+        :room-id="room.id"
+        :objects="roomObjects"
+        :challenges="challenges"
+        :is-draft="isDraft"
+        @update:challenges="challenges = $event"
+      />
     </template>
   </AppLayout>
 </template>
