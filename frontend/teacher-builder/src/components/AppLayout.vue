@@ -1,77 +1,189 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { confirmDiscardChanges } from '../composables/useUnsavedGuard';
 import { useAuthStore } from '../stores/authStore';
+import AppIcon from './AppIcon.vue';
 
+const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
-
 const user = computed(() => authStore.state.user);
+const canAuthor = computed(() => authStore.hasRole(['teacher', 'admin']));
+const menuOpen = ref(false);
+const menuButton = ref<HTMLButtonElement | null>(null);
+const sections = [
+  { name: 'home', label: 'Overview', icon: 'overview', routes: ['home'] },
+  { name: 'courses', label: 'Courses', icon: 'courses', routes: ['courses', 'course-detail'] },
+  { name: 'games', label: 'Games', icon: 'games', routes: ['games', 'game-workspace', 'room-editor', 'game-preview'] },
+] as const;
+const currentSection = computed(() => sections.find((section) =>
+  section.routes.some((name) => name === route.name),
+));
+const initials = computed(() => (user.value?.name ?? '').trim().split(/\s+/)
+  .filter(Boolean).slice(0, 2).map((name) => name.charAt(0).toUpperCase()).join(''));
+
+watch(() => route.path, () => { menuOpen.value = false; });
+
+function closeMenu(): void {
+  if (!menuOpen.value) return;
+  menuOpen.value = false;
+  menuButton.value?.focus();
+}
 
 async function handleLogout(): Promise<void> {
+  if (!confirmDiscardChanges(router, 'Sign out and discard your unsaved changes?')) return;
   await authStore.logout();
-  await router.push({ name: 'login' });
 }
 </script>
 
 <template>
-  <div class="layout">
+  <div class="app-layout" @keydown.esc="closeMenu">
+    <a class="skip-link" href="#workspace-content">Skip to content</a>
+
     <header class="topbar">
-      <div class="topbar-left">
-        <RouterLink to="/" class="brand">EduQuest Teacher Builder</RouterLink>
-      </div>
-      <div class="topbar-right">
-        <span v-if="user" class="user-pill">{{ user.name }} ({{ user.role }})</span>
-        <button type="button" class="btn-outline" @click="handleLogout">Sign Out</button>
+      <button v-if="canAuthor" ref="menuButton" type="button" class="icon-button menu-toggle"
+        aria-label="Workspace navigation" aria-controls="workspace-navigation" :aria-expanded="menuOpen"
+        @click="menuOpen = !menuOpen">
+        <AppIcon name="menu" />
+      </button>
+      <p class="topbar-title">{{ currentSection?.label ?? 'Teacher Builder' }}</p>
+      <div class="account">
+        <span v-if="initials" class="avatar" aria-hidden="true">{{ initials }}</span>
+        <div v-if="user" class="account-label">
+          <strong>{{ user.name }}</strong>
+          <span>{{ user.role }}</span>
+        </div>
+        <button type="button" class="icon-button" aria-label="Sign out" title="Sign out" @click="handleLogout">
+          <AppIcon name="signout" />
+        </button>
       </div>
     </header>
-    <main class="container">
+
+    <aside id="workspace-navigation" class="sidebar" :class="{ 'menu-open': menuOpen }">
+      <RouterLink to="/" class="brand">
+        <span class="brand-mark" aria-hidden="true">E</span>
+        <span><strong>EduQuest</strong><small>Teacher Builder</small></span>
+      </RouterLink>
+      <nav v-if="canAuthor" aria-label="Workspace">
+        <RouterLink v-for="item in sections" :key="item.name" :to="{ name: item.name }"
+          class="nav-link" :class="{ 'is-current': currentSection?.name === item.name }"
+          :aria-current="route.name === item.name ? 'page' : currentSection?.name === item.name ? 'location' : undefined">
+          <AppIcon :name="item.icon" />
+          {{ item.label }}
+        </RouterLink>
+      </nav>
+    </aside>
+
+    <main id="workspace-content" class="workspace-content" tabindex="-1">
       <slot />
     </main>
   </div>
 </template>
 
 <style scoped>
-.layout {
-  min-height: 100vh;
-  background: #f8fafc;
-  color: #0f172a;
-  font-family: system-ui, -apple-system, sans-serif;
+.app-layout {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  grid-template-rows: 4.4rem 1fr;
+  grid-template-areas: "side header" "side content";
 }
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 1rem;
+  z-index: 20;
+  color: white;
+  background: var(--accent);
+  border-radius: var(--radius-sm);
+  padding: .65rem 1rem;
+  transform: translateY(-180%);
+}
+.skip-link:focus { transform: none; }
 .topbar {
+  grid-area: header;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 0.85rem 1.5rem;
-  background: #0f172a;
-  color: #f8fafc;
+  gap: .75rem;
+  padding: 0 clamp(1rem, 3vw, 2rem);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
+.topbar-title { color: var(--muted); font-size: .875rem; font-weight: 650; }
+.account { display: flex; align-items: center; gap: .7rem; margin-left: auto; }
+.account-label { display: grid; font-size: .85rem; line-height: 1.2; }
+.account-label span { color: var(--muted); margin-top: .2rem; text-transform: capitalize; }
+.avatar {
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+  font-size: .75rem;
+  font-weight: 750;
+}
+.sidebar { grid-area: side; padding: 1.4rem .88rem; background: var(--rail); color: white; }
 .brand {
-  color: #f8fafc;
-  font-weight: 700;
-  font-size: 1.05rem;
-  text-decoration: none;
-}
-.topbar-right {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
+  gap: .65rem;
+  padding: 0 .45rem;
+  margin-bottom: 2.3rem;
+  color: white;
+  text-decoration: none;
+  line-height: 1.25;
 }
-.user-pill {
-  font-size: 0.875rem;
-  color: #cbd5e1;
+.brand strong { display: block; font-size: 1.16rem; letter-spacing: -.035em; }
+.brand small { color: var(--rail-muted); font-size: .73rem; }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: .72rem;
+  color: white;
+  background: #6354ee;
+  font-weight: 800;
+  font-size: 1.25rem;
 }
-.btn-outline {
-  padding: 0.4rem 0.8rem;
-  border: 1px solid #475569;
-  background: transparent;
-  color: #f8fafc;
-  border-radius: 6px;
-  cursor: pointer;
+.sidebar nav { display: grid; gap: .35rem; }
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: .72rem;
+  min-height: 2.75rem;
+  padding: .6rem .75rem;
+  border-radius: var(--radius-sm);
+  border-left: 2px solid transparent;
+  text-decoration: none;
+  color: var(--rail-muted);
+  font-weight: 650;
+  font-size: .9rem;
 }
-.container {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 1.5rem;
+.nav-link:hover, .nav-link.is-current { background: #2b2948; color: white; }
+.nav-link.is-current { border-left-color: #a096ff; }
+.sidebar :focus-visible { outline-color: #b6afff; }
+.workspace-content {
+  grid-area: content;
+  width: 100%;
+  max-width: 92rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.menu-toggle { display: none; }
+@media (max-width: 760px) {
+  .app-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 3.75rem auto 1fr;
+    grid-template-areas: "header" "side" "content";
+  }
+  .menu-toggle { display: inline-flex; }
+  .sidebar { display: none; padding: .75rem 1rem; }
+  .sidebar.menu-open { display: block; }
+  .brand { margin-bottom: .75rem; }
+  .account-label { display: none; }
 }
 </style>

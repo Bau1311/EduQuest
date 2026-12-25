@@ -42,7 +42,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders structural preview without exposing secret_config and publishes game', async () => {
+  it('renders structural preview without fetching challenge author data and publishes game', async () => {
     fetchMock
       .mockResolvedValueOnce(
         new Response(
@@ -77,6 +77,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
                 updated_at: null,
               },
             ],
+            meta: { current_page: 1, last_page: 1, per_page: 25, total: 1 },
           }),
           { status: 200 },
         ),
@@ -98,29 +99,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
                 updated_at: null,
               },
             ],
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            data: [
-              {
-                id: 41,
-                room_id: 3,
-                game_object_id: 12,
-                type: 'multiple_choice',
-                title: 'Binary Quiz',
-                description: null,
-                public_config: { prompt: 'What is 1010?' },
-                secret_config: { correct_answer: 'TOP_SECRET_10' },
-                sort_order: 1,
-                status: 'active',
-                created_at: null,
-                updated_at: null,
-              },
-            ],
+            meta: { current_page: 1, last_page: 1, per_page: 50, total: 1 },
           }),
           { status: 200 },
         ),
@@ -153,13 +132,70 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
 
     expect(wrapper.text()).toContain('Entry Hall');
     expect(wrapper.text()).toContain('North Door');
-    expect(wrapper.text()).toContain('What is 1010?');
-    expect(wrapper.text()).not.toContain('TOP_SECRET_10');
+    expect(wrapper.text()).toContain('Challenge previews are unavailable');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
 
     await wrapper.find('[data-testid="preview-publish-btn"]').trigger('click');
-    await wrapper.find('.dialog-box .btn-danger').trigger('click');
+    await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.text()).toContain('Game published successfully.');
+  });
+
+  it('preserves room sequence across pages and reports incomplete object totals until retry succeeds', async () => {
+    const first = { id: 3, game_id: 7, name: 'First room', sort_order: 1 };
+    const second = { id: 8, game_id: 7, name: 'Second room', sort_order: 2 };
+    const game = { id: 7, course_id: 1, title: 'Signals', status: 'draft' };
+    const makeObject = (id: number, room_id: number, name: string) =>
+      ({ id, room_id, name, type: 'terminal', x: 1, y: 2, sort_order: id });
+    const page = (data: object[], current_page: number, last_page: number, total: number) =>
+      Response.json({ data, meta: { current_page, last_page, total, per_page: 1 } });
+    let retrySucceeded = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const { pathname, search } = new URL(url);
+      const path = pathname.replace('/api/v1', '') + search;
+      if (path === '/games/7') return Response.json({ data: game });
+      if (path === '/games/7/rooms?page=1') return page([first], 1, 2, 2);
+      if (path === '/games/7/rooms?page=2') return page([second], 2, 2, 2);
+      if (path === '/rooms/3/objects?page=1') return page([makeObject(1, 3, 'Console')], 1, 2, 2);
+      if (path === '/rooms/3/objects?page=2') return page([makeObject(2, 3, 'Later console')], 2, 2, 2);
+      if (path === '/rooms/8/objects?page=1') {
+        return retrySucceeded
+          ? page([makeObject(3, 8, 'Recovered terminal')], 1, 1, 1)
+          : Response.json({ error: { code: 'TEMPORARY_FAILURE', message: 'Objects temporarily unavailable.' } }, { status: 500 });
+      }
+      if (path === '/games/7/publish' && init?.method === 'POST') {
+        return Response.json({ error: { code: 'VALIDATION_ERROR', message: 'The server refused to publish this game.' } }, { status: 422 });
+      }
+      throw new Error(`Unexpected request ${path}`);
+    });
+    const router = createAppRouter(true);
+    await router.push('/games/7/preview');
+    const wrapper = mount(GamePreviewView, { global: { plugins: [router] } });
+    await flushPromises();
+
+    expect(wrapper.findAll('.sequence-name').map((item) => item.text())).toEqual(['First room', 'Second room']);
+    expect(wrapper.get('[aria-label="Structure summary"]').text()).toContain('Rooms: 2');
+    expect(wrapper.get('[aria-label="Structure summary"]').text()).toContain('Object total: unavailable');
+    expect(wrapper.text()).toContain('Later console');
+    expect(wrapper.find('a[href="/games/7/rooms/3"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Server readiness checks are unavailable');
+    expect(wrapper.text()).not.toContain('Ready to publish');
+    await wrapper.get('[data-testid="preview-publish-btn"]').trigger('click');
+    await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('The server refused to publish this game.');
+
+    const laterRoom = wrapper.findAll('details.sequence-card')[1]!;
+    (laterRoom.element as HTMLDetailsElement).open = true;
+    await laterRoom.trigger('toggle');
+    expect(laterRoom.text()).toContain('Objects temporarily unavailable.');
+    retrySucceeded = true;
+    await laterRoom.get('button').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[aria-label="Structure summary"]').text()).toContain('Objects: 3');
+    expect(wrapper.text()).toContain('Recovered terminal');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
+    wrapper.unmount();
   });
 });

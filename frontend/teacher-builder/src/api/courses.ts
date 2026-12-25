@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { getAllPages } from './pagination';
 import type {
   ApiResponse,
   Course,
@@ -8,12 +9,12 @@ import type {
 } from '../types/api';
 
 export const coursesApi = {
-  list(page = 1): Promise<ApiResponse<Course[]>> {
-    return apiClient.get<ApiResponse<Course[]>>(`/courses?page=${page}`);
+  list(signal?: AbortSignal): Promise<Course[]> {
+    return getAllPages('/courses', signal);
   },
 
-  get(courseId: number): Promise<ApiResponse<Course>> {
-    return apiClient.get<ApiResponse<Course>>(`/courses/${courseId}`);
+  get(courseId: number, signal?: AbortSignal): Promise<ApiResponse<Course>> {
+    return apiClient.get<ApiResponse<Course>>(`/courses/${courseId}`, signal);
   },
 
   create(payload: CoursePayload): Promise<ApiResponse<Course>> {
@@ -28,10 +29,8 @@ export const coursesApi = {
     return apiClient.post<ApiResponse<Course>>(`/courses/${courseId}/archive`);
   },
 
-  listEnrollments(courseId: number, page = 1): Promise<ApiResponse<Enrollment[]>> {
-    return apiClient.get<ApiResponse<Enrollment[]>>(
-      `/courses/${courseId}/enrollments?page=${page}`,
-    );
+  listEnrollments(courseId: number, signal?: AbortSignal): Promise<Enrollment[]> {
+    return getAllPages(`/courses/${courseId}/enrollments`, signal);
   },
 
   enrollStudent(courseId: number, studentId: number): Promise<ApiResponse<Enrollment>> {

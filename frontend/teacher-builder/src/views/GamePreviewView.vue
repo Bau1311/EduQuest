@@ -1,257 +1,170 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { challengesApi } from '../api/challenges';
 import { ApiClientError } from '../api/client';
 import { gamesApi } from '../api/games';
 import { objectsApi } from '../api/objects';
 import { roomsApi } from '../api/rooms';
+import AppIcon from '../components/AppIcon.vue';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import StatusBadge from '../components/StatusBadge.vue';
-import type { ChallengeAuthor, Game, GameObject, Room } from '../types/api';
+import StructureRoomCard from '../components/StructureRoomCard.vue';
+import { requestMessage, routeId, useResourceRequest } from '../composables/useResourceRequest';
+import type { GameObject, Room } from '../types/api';
 
-interface RoomPreview {
-  room: Room;
-  objects: GameObject[];
-  challenges: ChallengeAuthor[];
-}
+type RoomPreview = { room: Room; objects: GameObject[]; error: null }
+  | { room: Room; objects: null; error: string };
 
 const route = useRoute();
-const gameId = computed(() => Number(route.params.gameId));
-
-const game = ref<Game | null>(null);
-const roomPreviews = ref<RoomPreview[]>([]);
-const loading = ref(true);
-const error = ref<string | null>(null);
-
+const gameId = computed(() => routeId(route.params.gameId));
 const showPublishConfirm = ref(false);
-const publishing = ref(false);
 const publishMessage = ref<string | null>(null);
+const publishError = ref<string | null>(null);
+const expanded = reactive(new Set<number>());
+const ROOM_READ_CONCURRENCY = 4;
 
-const totalObjects = computed(() =>
-  roomPreviews.value.reduce((sum, rp) => sum + rp.objects.length, 0),
-);
-const totalChallenges = computed(() =>
-  roomPreviews.value.reduce((sum, rp) => sum + rp.challenges.length, 0),
-);
-
-async function loadPreview(): Promise<void> {
-  loading.value = true;
-  error.value = null;
-
+async function loadRoomPreview(room: Room, signal: AbortSignal): Promise<RoomPreview> {
   try {
-    const [gameRes, roomsRes] = await Promise.all([
-      gamesApi.get(gameId.value),
-      roomsApi.list(gameId.value, 1),
-    ]);
-    game.value = gameRes.data;
-
-    const details = await Promise.all(
-      roomsRes.data.map(async (room) => {
-        const [objRes, chRes] = await Promise.all([
-          objectsApi.list(room.id, 1),
-          challengesApi.list(room.id, 1),
-        ]);
-        return {
-          room,
-          objects: objRes.data,
-          challenges: chRes.data,
-        };
-      }),
-    );
-    roomPreviews.value = details;
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Unable to load game preview.';
-  } finally {
-    loading.value = false;
+    const objects = await objectsApi.list(room.id, signal);
+    if (objects.some((object) => object.room_id !== room.id)) throw new Error('Unexpected object room identity');
+    return { room, objects, error: null };
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) throw error;
+    return { room, objects: null, error: requestMessage(error, 'Unable to load all objects in this room.') };
   }
 }
 
-async function handlePublish(): Promise<void> {
-  publishing.value = true;
-  error.value = null;
-  publishMessage.value = null;
-  try {
-    const res = await gamesApi.publish(gameId.value);
-    game.value = res.data;
-    publishMessage.value = 'Game published successfully.';
-  } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : 'Unable to publish game.';
-  } finally {
-    publishing.value = false;
+const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate } = useResourceRequest(gameId, {
+  invalidMessage: 'Invalid game ID.',
+  loadMessage: 'Unable to load game preview.',
+  async load(id, signal) {
+    const [game, rooms] = await Promise.all([gamesApi.get(id, signal), roomsApi.list(id, signal)]);
+    if (game.data.id !== id || rooms.some((room) => room.game_id !== id)) throw new Error('Unexpected game identity');
+    const previews: RoomPreview[] = [];
+    for (let start = 0; start < rooms.length; start += ROOM_READ_CONCURRENCY) {
+      signal.throwIfAborted();
+      const batch = rooms.slice(start, start + ROOM_READ_CONCURRENCY);
+      previews.push(...await Promise.all(batch.map((room) => loadRoomPreview(room, signal))));
+    }
+    return { game: game.data, previews };
+  },
+  loaded(result, previous) {
+    if (!previous && result.previews[0]) expanded.add(result.previews[0].room.id);
+  },
+  reset() {
+    expanded.clear();
     showPublishConfirm.value = false;
-  }
+    publishMessage.value = publishError.value = null;
+  },
+});
+const game = computed(() => accessLost.value ? undefined : data.value?.game);
+const roomPreviews = computed(() => data.value?.previews ?? []);
+const incompleteRooms = computed(() => roomPreviews.value.filter((item) => item.objects === null).length);
+const totalObjects = computed(() => roomPreviews.value.reduce((sum, item) => sum + (item.objects?.length ?? 0), 0));
+
+function setExpanded(roomId: number, open: boolean): void {
+  if (open) expanded.add(roomId);
+  else expanded.delete(roomId);
 }
 
-onMounted(() => {
-  void loadPreview();
-});
+function handlePublish(): void {
+  if (!canMutate.value || !showPublishConfirm.value || game.value?.status !== 'draft') return;
+  publishMessage.value = publishError.value = null;
+  void mutate('publish', ({ identity }) => gamesApi.publish(identity), ({ data: updated }, snapshot) => {
+    data.value = { ...snapshot, game: updated };
+    showPublishConfirm.value = false;
+    publishMessage.value = 'Game published successfully.';
+  }, (error) => {
+    showPublishConfirm.value = false;
+    publishError.value = requestMessage(error, 'Unable to publish game.');
+  });
+}
 </script>
 
 <template>
   <AppLayout>
-    <BreadcrumbNav
-      :items="[
-        { label: 'Dashboard', to: '/' },
-        ...(game ? [{ label: game.title, to: `/games/${game.id}` }] : []),
-        { label: 'Structure Preview' },
-      ]"
-    />
+    <BreadcrumbNav :items="[
+      { label: 'Games', to: '/games' },
+      ...(game ? [{ label: game.title, to: `/games/${game.id}` }] : []),
+      { label: 'Structure Preview' },
+    ]" />
 
-    <p v-if="loading">Loading game structure preview...</p>
-    <p v-else-if="error" role="alert" class="error-banner">{{ error }}</p>
+    <p v-if="loading" class="card empty-state" role="status">Loading game structure preview…</p>
+    <div v-else-if="loadError" class="error-banner">
+      <p role="alert">{{ loadError }}</p>
+      <button v-if="gameId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
+    </div>
 
     <template v-else-if="game">
-      <section class="card">
-        <div class="section-header">
+      <header class="page-header">
+        <div>
           <div class="title-wrap">
             <h1>{{ game.title }} — Structure Preview</h1>
             <StatusBadge :status="game.status" />
           </div>
-          <div class="actions-row">
-            <RouterLink :to="`/games/${game.id}`" class="btn-secondary">
-              Back to Workspace
-            </RouterLink>
-            <button
-              v-if="game.status === 'draft'"
-              type="button"
-              class="btn-primary"
-              data-testid="preview-publish-btn"
-              @click="showPublishConfirm = true"
-            >
-              Publish Game
-            </button>
+          <p>Review the room sequence and saved object positions before publishing.</p>
+        </div>
+        <div class="actions-row">
+          <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-secondary">
+            Back to game workspace
+          </RouterLink>
+          <button v-if="game.status === 'draft'" type="button" class="btn-primary" data-testid="preview-publish-btn"
+            :disabled="!canMutate" @click="showPublishConfirm = true">Publish game</button>
+        </div>
+      </header>
+
+      <p v-if="publishMessage" role="status" class="success-banner">{{ publishMessage }}</p>
+      <p v-if="publishError" role="alert" class="error-banner">{{ publishError }}</p>
+      <p v-if="pending === 'publish'" role="status">Publishing game…</p>
+
+      <div class="preview-summary">
+        <section class="card" aria-label="Structure summary">
+          <h2 class="section-header">Structure summary</h2>
+          <div class="summary-row read-summary">
+            <span><strong>Rooms:</strong> {{ roomPreviews.length }}</span>
+            <span v-if="incompleteRooms === 0"><strong>Objects:</strong> {{ totalObjects }}</span>
+            <span v-else><strong>Object total:</strong> unavailable</span>
           </div>
-        </div>
+          <p v-if="incompleteRooms" class="warn-banner" role="status">
+            {{ incompleteRooms }} {{ incompleteRooms === 1 ? 'room has' : 'rooms have' }} incomplete object data.
+            Reload the affected room previews to confirm the total.
+          </p>
+          <p class="note">Challenge previews are unavailable until safe author data is available.</p>
+        </section>
+        <aside class="card readiness-card" aria-label="Publish readiness">
+          <div class="title-wrap"><AppIcon name="lock" /><h2>Publish readiness</h2></div>
+          <p class="meta-text">Server readiness checks are unavailable. The server determines the result when you publish.</p>
+        </aside>
+      </div>
 
-        <p class="note">
-          This is a structural content preview for authoring verification (gameplay, scoring, and answer evaluation run in the Phaser Game Client + Game Engines).
-        </p>
-        <p v-if="publishMessage" class="success-banner">{{ publishMessage }}</p>
-
-        <div class="summary-row">
-          <span><strong>Rooms:</strong> {{ roomPreviews.length }}</span>
-          <span><strong>Objects:</strong> {{ totalObjects }}</span>
-          <span><strong>Challenges:</strong> {{ totalChallenges }}</span>
-        </div>
-
-        <p v-if="roomPreviews.length === 0" class="warn-banner">
-          This game has no rooms yet. Add at least one room before publishing.
-        </p>
+      <section aria-labelledby="room-sequence-heading">
+        <h2 id="room-sequence-heading" class="sequence-heading">Room sequence</h2>
+        <p v-if="!roomPreviews.length" class="card empty-state">This game has no rooms to preview yet.</p>
+        <ol v-else class="preview-sequence">
+          <li v-for="item in roomPreviews" :key="item.room.id">
+            <StructureRoomCard :open="expanded.has(item.room.id)" :room="item.room" :objects="item.objects"
+              :error="item.error" :busy="pending !== null"
+              @update:open="setExpanded(item.room.id, $event)" @retry="reload" />
+          </li>
+        </ol>
       </section>
 
-      <section v-for="item in roomPreviews" :key="item.room.id" class="card">
-        <h2>Room #{{ item.room.sort_order }}: {{ item.room.name }}</h2>
-        <p v-if="item.room.description" class="meta-text">{{ item.room.description }}</p>
-
-        <div class="preview-cols">
-          <div>
-            <h3>Objects ({{ item.objects.length }})</h3>
-            <ul v-if="item.objects.length > 0">
-              <li v-for="obj in item.objects" :key="obj.id">
-                {{ obj.name }} (<code>{{ obj.type }}</code> at {{ obj.x }}, {{ obj.y }})
-              </li>
-            </ul>
-            <p v-else class="meta-text">None</p>
-          </div>
-          <div>
-            <h3>Challenges ({{ item.challenges.length }})</h3>
-            <ul v-if="item.challenges.length > 0">
-              <li v-for="ch in item.challenges" :key="ch.id">
-                <strong>{{ ch.title }}</strong> (<code>{{ ch.type }}</code>)
-                <div class="meta-text">
-                  Public prompt: {{ ch.public_config.prompt ?? JSON.stringify(ch.public_config) }}
-                </div>
-              </li>
-            </ul>
-            <p v-else class="meta-text">None</p>
-          </div>
-        </div>
-      </section>
-
-      <ConfirmDialog
-        :open="showPublishConfirm"
-        title="Publish Game"
+      <ConfirmDialog :open="showPublishConfirm" title="Publish game"
         message="Publishing makes this game available to enrolled students and locks editing."
-        confirm-label="Publish"
-        :busy="publishing"
-        @confirm="handlePublish"
-        @cancel="showPublishConfirm = false"
-      />
+        confirm-label="Publish" emphasis="primary" :busy="pending === 'publish'"
+        @confirm="handlePublish" @cancel="showPublishConfirm = false" />
     </template>
   </AppLayout>
 </template>
 
 <style scoped>
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 0.75rem;
-}
-.title-wrap,
-.actions-row,
-.summary-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-.summary-row {
-  margin-top: 0.75rem;
-}
-.preview-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 1rem;
-  margin-top: 0.75rem;
-}
-.note,
-.meta-text {
-  color: #475569;
-  font-size: 0.9rem;
-}
-.btn-primary {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-secondary {
-  padding: 0.4rem 0.85rem;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  color: #0f172a;
-  text-decoration: none;
-  border-radius: 6px;
-}
-.warn-banner {
-  margin-top: 0.75rem;
-  padding: 0.6rem;
-  background: #fef3c7;
-  color: #92400e;
-  border-radius: 6px;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
-}
-.success-banner {
-  padding: 0.6rem;
-  background: #dcfce7;
-  color: #166534;
-  border-radius: 6px;
-}
+.preview-summary { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(14rem, 1fr); gap: var(--space-3); }
+.readiness-card .title-wrap { color: var(--accent-hover); }
+.readiness-card p { margin-top: var(--space-2); }
+.sequence-heading { margin: .4rem 0 var(--space-3); }
+.preview-sequence { padding: 0; margin: 0; list-style: none; display: grid; gap: var(--space-2); }
+@media (max-width: 850px) { .preview-summary { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 </style>

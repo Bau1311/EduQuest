@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from '../App.vue';
 import { createAppRouter } from '../router';
 import { useAuthStore } from '../stores/authStore';
 import CourseDetailView from './CourseDetailView.vue';
@@ -46,10 +47,69 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
     vi.restoreAllMocks();
   });
 
+  it('includes later pages in dashboard totals and course search', async () => {
+    function page(data: object[], current_page: number, total: number): Response {
+      return Response.json({ data, meta: { current_page, last_page: 2, per_page: 2, total } });
+    }
+
+    const firstCourse = { id: 1, code: 'CS101', title: 'Algorithms', status: 'active' };
+    const laterCourse = { id: 2, code: 'BIO202', title: 'Biology', status: 'archived' };
+    fetchMock
+      .mockResolvedValueOnce(page([firstCourse], 1, 2))
+      .mockResolvedValueOnce(page([{ id: 10, status: 'draft' }], 1, 2))
+      .mockResolvedValueOnce(page([laterCourse], 2, 2))
+      .mockResolvedValueOnce(page([{ id: 11, status: 'published' }], 2, 2))
+      .mockResolvedValueOnce(page([firstCourse], 1, 2))
+      .mockResolvedValueOnce(page([laterCourse], 2, 2));
+
+    const router = createAppRouter(true);
+    await router.push('/');
+    const wrapper = mount(App, { global: { plugins: [router] } });
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="stat-courses"]').text()).toBe('2');
+    expect(wrapper.get('[data-testid="stat-games"]').text()).toBe('2');
+    expect(wrapper.get('[data-testid="stat-drafts"]').text()).toBe('1');
+    expect(wrapper.get('[data-testid="stat-published"]').text()).toBe('1');
+    expect(wrapper.find('input[type="search"]').exists()).toBe(false);
+    await wrapper.get('.course-catalog a.btn-link').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('courses');
+    await wrapper.get('input[type="search"]').setValue('BIO202');
+    await wrapper.get('select[aria-label="Filter by status"]').setValue('archived');
+    expect(wrapper.text()).toContain('Biology');
+    expect(wrapper.text()).not.toContain('Algorithms');
+    wrapper.unmount();
+  });
+
+  it('limits the overview list and orders recent games by their update timestamps', async () => {
+    const courses = Array.from({ length: 6 }, (_, index) =>
+      ({ id: index + 1, code: `COURSE${index + 1}`, title: `Course ${index + 1}`, status: 'active' }),
+    );
+    const games = [
+      { id: 80, title: 'Older update', status: 'published', updated_at: '2026-01-01T12:00:00Z' },
+      { id: 10, title: 'Newest update', status: 'draft', updated_at: '2026-03-01T12:00:00Z' },
+      { id: 45, title: 'Undated game', status: 'draft', updated_at: null },
+    ];
+    const result = (data: object[]) => Response.json({
+      data, meta: { current_page: 1, last_page: 1, per_page: 15, total: data.length },
+    });
+    fetchMock.mockResolvedValueOnce(result(courses)).mockResolvedValueOnce(result(games));
+    const router = createAppRouter(true);
+    await router.push('/');
+    const wrapper = mount(DashboardView, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="stat-courses"]').text()).toBe('6');
+    expect(wrapper.findAll('.course-list .catalog-link')).toHaveLength(4);
+    expect(wrapper.findAll('.recent-list li strong').map((item) => item.text())).toEqual(['Newest update', 'Older update']);
+    expect(wrapper.get('.recent-list a[href="/games/10"]').text()).toContain('Resume editing');
+    wrapper.unmount();
+  });
+
   it('renders dashboard with real course/game stats and empty state', async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }));
 
     const router = createAppRouter(true);
     await router.push('/');
@@ -64,8 +124,8 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
 
   it('creates a course and maps 422 validation errors from backend', async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -124,7 +184,7 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
           status: 403,
         }),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }));
 
     const router = createAppRouter(true);
     await router.push('/');
@@ -155,8 +215,8 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
           { status: 200 },
         ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [], meta: { current_page: 1, last_page: 1, per_page: 15, total: 0 } }), { status: 200 }))
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -198,7 +258,7 @@ describe('Phase 4.1: Dashboard & Course Management', () => {
 
     expect(wrapper.text()).toContain('Intro Escape');
 
-    await wrapper.find('input[aria-label="Student ID"]').setValue('9');
+    await wrapper.find('input[name="student_id"]').setValue('9');
     await wrapper.find('form.inline-form').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain('#9');
