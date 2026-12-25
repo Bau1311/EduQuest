@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, shallowRef } from 'vue';
+import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
 import { useRoute } from 'vue-router';
 import { objectsApi } from '../api/objects';
 import { moveSibling } from '../api/reorder';
@@ -7,6 +7,7 @@ import { requestMessage, routeId, useResourceRequest, validationErrors } from '.
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
 import type { GameObject, GameObjectType } from '../types/api';
 import { validateJsonConfigText } from '../utils/jsonValidation';
+import FormField from './FormField.vue';
 
 const OBJECT_TYPES: GameObjectType[] = [
   'door', 'chest', 'key', 'note', 'book', 'switch', 'npc', 'terminal', 'prop',
@@ -20,6 +21,7 @@ const roomId = computed(() =>
 const error = ref<string | null>(null);
 const fields = ref<Record<string, string[]>>({});
 const editingId = ref<number | null>(null);
+const objectNameInput = ref<HTMLInputElement | null>(null);
 
 function fieldsFor(object?: GameObject) {
   return {
@@ -43,10 +45,11 @@ function fillForm(object?: GameObject): void {
 function resetForm(): void {
   fillForm();
 }
-useUnsavedGuard(computed(() => props.isDraft && (
+const isDirty = computed(() =>
   form.type !== initialForm.value.type || form.name !== initialForm.value.name ||
   form.x !== initialForm.value.x || form.y !== initialForm.value.y || form.configText !== initialForm.value.configText
-)));
+);
+useUnsavedGuard(isDirty);
 
 const { data, loading, loadError, pending, canMutate, reload, mutate } = useResourceRequest(roomId, {
   loadMessage: 'Unable to load objects.',
@@ -56,8 +59,14 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
 const editable = computed(() => props.isDraft && !props.disabled && canMutate.value);
 const objects = computed(() => data.value ?? []);
 
-function startEdit(object: GameObject): void {
-  if (editable.value && objects.value.includes(object)) fillForm(object);
+async function startEdit(object: GameObject): Promise<void> {
+  if (!editable.value || !objects.value.includes(object)) return;
+  if (editingId.value !== object.id) {
+    if (isDirty.value && !window.confirm('Discard the unsaved object changes and edit this object?')) return;
+    fillForm(object);
+  }
+  await nextTick();
+  objectNameInput.value?.focus();
 }
 
 function handleSubmit(): void {
@@ -65,16 +74,17 @@ function handleSubmit(): void {
   error.value = null;
   fields.value = {};
   if (!form.name.trim()) {
-    error.value = 'Object name is required.';
+    fields.value = { name: ['Enter an object name.'] };
     return;
   }
   if (!Number.isFinite(form.x) || !Number.isFinite(form.y)) {
-    error.value = 'Enter valid X and Y coordinates.';
+    if (!Number.isFinite(form.x)) fields.value.x = ['Enter a valid X coordinate.'];
+    if (!Number.isFinite(form.y)) fields.value.y = ['Enter a valid Y coordinate.'];
     return;
   }
   const config = validateJsonConfigText(form.configText, true);
   if (!config.valid) {
-    error.value = config.error;
+    fields.value = { config: [config.error] };
     return;
   }
 
@@ -123,7 +133,10 @@ function handleMove(id: number, direction: -1 | 1): void {
 }
 
 function handleDelete(id: number): void {
-  if (!editable.value || !objects.value.some((object) => object.id === id)) return;
+  const object = objects.value.find((item) => item.id === id);
+  if (!editable.value || !object) return;
+  const discard = editingId.value === id && isDirty.value ? ' and discard its unsaved changes' : '';
+  if (!window.confirm(`Delete “${object.name}”${discard}?`)) return;
   error.value = null;
   fields.value = {};
   void mutate('delete', ({ identity }) => objectsApi.remove(identity, id), () => {
@@ -137,7 +150,10 @@ function handleDelete(id: number): void {
 
 <template>
   <section class="card" data-testid="object-editor-panel">
-    <h2>Game Objects<span v-if="data && !loading && !loadError"> ({{ objects.length }})</span></h2>
+    <div class="section-header title-wrap">
+      <h2>Game objects</h2>
+      <span v-if="data && !loading && !loadError" class="meta-text">{{ objects.length }} {{ objects.length === 1 ? 'object' : 'objects' }}</span>
+    </div>
     <p v-if="loading" role="status">Loading objects…</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
@@ -146,42 +162,37 @@ function handleDelete(id: number): void {
     <p v-if="error" role="alert" class="error-banner">{{ error }}</p>
     <p v-if="pending === 'reorder' || pending === 'delete'" role="status">Updating objects…</p>
 
-    <form v-if="isDraft && data" class="subform" @submit.prevent="handleSubmit">
+    <form v-if="data && (isDraft || isDirty)" class="subform" aria-label="Object details" @submit.prevent="handleSubmit">
+      <p v-if="!isDraft" class="note">Your unsaved object details are retained here for copying.</p>
       <div class="form-grid">
-        <label>
-          <span>Type</span>
-          <select v-model="form.type" aria-label="Object Type" :disabled="!editable">
+        <FormField v-slot="{ input }" label="Object type" :error="fields.type?.[0]">
+          <select v-bind="input" v-model="form.type" :disabled="!editable">
             <option v-for="t in OBJECT_TYPES" :key="t" :value="t">{{ t }}</option>
           </select>
-          <small v-if="fields.type">{{ fields.type[0] }}</small>
-        </label>
-        <label>
-          <span>Display Name *</span>
-          <input v-model="form.name" type="text" placeholder="North Steel Door" aria-label="Object Name" :disabled="!editable" />
-          <small v-if="fields.name">{{ fields.name[0] }}</small>
-        </label>
-        <label>
-          <span>X</span>
-          <input v-model.number="form.x" type="number" aria-label="Object X" :disabled="!editable" />
-          <small v-if="fields.x">{{ fields.x[0] }}</small>
-        </label>
-        <label>
-          <span>Y</span>
-          <input v-model.number="form.y" type="number" aria-label="Object Y" :disabled="!editable" />
-          <small v-if="fields.y">{{ fields.y[0] }}</small>
-        </label>
+        </FormField>
+        <FormField v-slot="{ input }" label="Object name" :error="fields.name?.[0]">
+          <input ref="objectNameInput" v-bind="input" v-model="form.name" type="text" aria-label="Object Name"
+            :readonly="!isDraft" :disabled="isDraft && !editable" />
+        </FormField>
+        <FormField v-slot="{ input }" label="X" :error="fields.x?.[0]">
+          <input v-bind="input" v-model.number="form.x" type="number" aria-label="Object X"
+            :readonly="!isDraft" :disabled="isDraft && !editable" />
+        </FormField>
+        <FormField v-slot="{ input }" label="Y" :error="fields.y?.[0]">
+          <input v-bind="input" v-model.number="form.y" type="number" aria-label="Object Y"
+            :readonly="!isDraft" :disabled="isDraft && !editable" />
+        </FormField>
       </div>
-      <label class="field">
-        <span>Config JSON (max 16 KB, depth 4)</span>
-        <textarea v-model="form.configText" rows="3" class="mono" aria-label="Object Config JSON" :disabled="!editable" />
-        <small v-if="fields.config">{{ fields.config[0] }}</small>
-      </label>
+      <FormField v-slot="{ input }" label="Object config JSON" hint="Maximum 16 KB and 4 nesting levels." :error="fields.config?.[0]">
+        <textarea v-bind="input" v-model="form.configText" rows="3" class="mono" aria-label="Object Config JSON"
+          :readonly="!isDraft" :disabled="isDraft && !editable" />
+      </FormField>
       <div class="actions-row">
-        <button type="submit" class="btn-primary" :disabled="!editable">
+        <button v-if="isDraft" type="submit" class="btn-primary" :disabled="!editable">
           {{ pending === 'save' ? 'Saving...' : editingId === null ? '+ Add Object' : 'Update Object' }}
         </button>
-        <button v-if="editingId !== null" type="button" class="btn-secondary" :disabled="!editable" @click="resetForm">
-          Cancel Edit
+        <button v-if="!isDraft || editingId !== null" type="button" class="btn-secondary" :disabled="isDraft && !editable" @click="resetForm">
+          {{ isDraft ? 'Cancel edit' : 'Discard object draft' }}
         </button>
       </div>
     </form>
@@ -189,128 +200,29 @@ function handleDelete(id: number): void {
     <p v-if="data && !loading && !loadError && objects.length === 0" class="empty-state">No objects placed in this room yet.</p>
     <div v-if="data" class="list-stack">
       <article v-for="(obj, idx) in objects" :key="obj.id" class="item-row">
-        <div>
-          <strong>#{{ obj.sort_order }} {{ obj.name }}</strong>
+        <div class="title-wrap">
+          <span class="order-index" :aria-label="`Order ${obj.sort_order}`">{{ obj.sort_order }}</span>
+          <strong>{{ obj.name }}</strong>
           <span class="type-pill">{{ obj.type }}</span>
           <span class="meta-text">({{ obj.x }}, {{ obj.y }})</span>
         </div>
         <div v-if="isDraft" class="actions-row">
-          <button v-if="idx > 0" type="button" class="btn-secondary" :disabled="!editable" @click="handleMove(obj.id, -1)">↑</button>
+          <button v-if="idx > 0" type="button" class="icon-button" :aria-label="`Move ${obj.name} up`"
+            :disabled="!editable" @click="handleMove(obj.id, -1)">↑</button>
           <button
             v-if="idx < objects.length - 1"
             type="button"
-            class="btn-secondary"
+            class="icon-button"
+            :aria-label="`Move ${obj.name} down`"
             :disabled="!editable"
             @click="handleMove(obj.id, 1)"
           >
             ↓
           </button>
-          <button type="button" class="btn-secondary" :disabled="!editable" @click="startEdit(obj)">Edit</button>
-          <button type="button" class="btn-danger-sm" :disabled="!editable" @click="handleDelete(obj.id)">Delete</button>
+          <button type="button" class="btn-secondary" :aria-label="`Edit ${obj.name}`" :disabled="!editable" @click="startEdit(obj)">Edit</button>
+          <button type="button" class="btn-danger-sm" :aria-label="`Delete ${obj.name}`" :disabled="!editable" @click="handleDelete(obj.id)">Delete</button>
         </div>
       </article>
     </div>
   </section>
 </template>
-
-<style scoped>
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.subform {
-  padding: 1rem;
-  background: #f8fafc;
-  border-radius: 6px;
-  margin-bottom: 1rem;
-}
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-.form-grid label,
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.65rem;
-}
-.form-grid input,
-.form-grid select,
-.field textarea {
-  padding: 0.4rem 0.6rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-}
-.mono {
-  font-family: ui-monospace, monospace;
-  font-size: 0.85rem;
-}
-.list-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-.item-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.75rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-}
-.actions-row {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-.type-pill {
-  margin-left: 0.5rem;
-  padding: 0.15rem 0.45rem;
-  background: #e0f2fe;
-  color: #0369a1;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-family: monospace;
-}
-.meta-text,
-.empty-state {
-  margin-left: 0.5rem;
-  color: #64748b;
-  font-size: 0.85rem;
-}
-.btn-primary {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-secondary {
-  padding: 0.35rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  background: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.btn-danger-sm {
-  padding: 0.35rem 0.65rem;
-  border: none;
-  background: #dc2626;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
-}
-</style>

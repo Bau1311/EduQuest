@@ -91,6 +91,61 @@ it('keeps authoring catalog navigation and data unavailable to student accounts'
   wrapper.unmount();
 });
 
+it('opens the existing game creation form for the course selected from the catalog', async () => {
+  const course = { id: 2, code: 'CS2', title: 'Robotics', status: 'active' };
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/login')) return user('teacher');
+    if (url.endsWith('/courses?page=1')) return page([course]);
+    if (url.endsWith('/courses/2')) return Response.json({ data: course });
+    return page([]);
+  });
+  vi.stubGlobal('fetch', fetch);
+  await login('teacher');
+  const router = createAppRouter(true);
+  await router.push('/games');
+  const wrapper = mount(App, { global: { plugins: [router] } });
+  await flushPromises();
+  await wrapper.get('button[aria-controls="game-course-chooser"]').trigger('click');
+  const chooser = wrapper.get('#game-course-chooser');
+  expect(chooser.findAll('option')).toHaveLength(2);
+  await chooser.get('select').setValue('2');
+  await chooser.get('a[href="/courses/2?createGame=1"]').trigger('click');
+  await flushPromises();
+  expect(router.currentRoute.value.params.courseId).toBe('2');
+  expect(wrapper.find('form[aria-label="New game"]').exists()).toBe(true);
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/courses/2/games?page=1'))).toBe(true);
+  wrapper.unmount();
+});
+
+it('links blank login errors to the controls and prevents duplicate pending sign-in', async () => {
+  let finish!: (result: Response) => void;
+  const fetch = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
+  vi.stubGlobal('fetch', fetch);
+  const router = createAppRouter(true);
+  await router.push('/login');
+  const wrapper = mount(App, { global: { plugins: [router] } });
+  await wrapper.get('form').trigger('submit');
+  const email = wrapper.get('input[type="email"]');
+  const password = wrapper.get('input[autocomplete="current-password"]');
+  const describedBy = email.attributes('aria-describedby')!;
+  expect(email.attributes('aria-invalid')).toBe('true');
+  expect(wrapper.get(`[id="${describedBy}"]`).text()).toBe('Enter your email address.');
+  expect(fetch).not.toHaveBeenCalled();
+  await wrapper.get('button[aria-label="Show password"]').trigger('click');
+  expect(password.attributes('type')).toBe('text');
+  await email.setValue('teacher@example.test');
+  await password.setValue('bad-password');
+  await wrapper.get('form').trigger('submit');
+  await wrapper.get('form').trigger('submit');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined();
+  finish(Response.json({ error: { code: 'INVALID_CREDENTIALS', message: 'Invalid credentials.' } }, { status: 401 }));
+  await flushPromises();
+  expect(wrapper.get('.error-banner').text()).toContain('Invalid credentials.');
+  expect(router.currentRoute.value.name).toBe('login');
+  wrapper.unmount();
+});
+
 it('focuses the safe confirmation choice, traps Tab, and restores focus after Escape', async () => {
   const opener = document.createElement('button');
   document.body.append(opener);
@@ -106,6 +161,15 @@ it('focuses the safe confirmation choice, traps Tab, and restores focus after Es
   expect(document.activeElement).toBe(cancel.element);
   await cancel.trigger('keydown', { key: 'Tab', shiftKey: true });
   expect(document.activeElement).toBe(confirm.element);
+  await wrapper.setProps({ busy: true });
+  const dialog = wrapper.get('[role="dialog"]');
+  expect(document.activeElement).toBe(dialog.element);
+  await dialog.trigger('keydown', { key: 'Escape' });
+  await dialog.trigger('keydown', { key: 'Tab' });
+  expect(wrapper.emitted('cancel')).toBeUndefined();
+  expect(document.activeElement).toBe(dialog.element);
+  await wrapper.setProps({ busy: false });
+  expect(document.activeElement).toBe(cancel.element);
   await confirm.trigger('keydown', { key: 'Escape' });
   expect(wrapper.emitted('cancel')).toHaveLength(1);
   await wrapper.setProps({ open: false });

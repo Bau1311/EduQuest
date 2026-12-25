@@ -12,6 +12,7 @@ Branch `work/teacher-builder` starts from `399df81df3a52b1d75494a9ef8e418141ae4d
 | T3 | Contract-dependent | Waiting for approved contract | Room Layout and type-specific Challenge Config schemas. |
 | T1 | Contract-dependent | Integration required | Atomic sibling set validation for reorder under concurrent writes. |
 | T2 / T3 | Contract-dependent | Waiting for approved contract | Publish Readiness and Gameplay Preview. |
+| T2 | Contract-dependent | Waiting for approved contract | Student lookup by name or email needs an ownership-scoped Backend contract. Enrollment continues to accept an existing Student User ID. |
 
 ## Contract gates
 

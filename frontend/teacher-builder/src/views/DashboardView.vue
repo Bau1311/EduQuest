@@ -6,6 +6,7 @@ import { gamesApi } from '../api/games';
 import AppIcon from '../components/AppIcon.vue';
 import AppLayout from '../components/AppLayout.vue';
 import CatalogSearch from '../components/CatalogSearch.vue';
+import FormField from '../components/FormField.vue';
 import ListPagination from '../components/ListPagination.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { useListPage } from '../composables/useListPage';
@@ -55,6 +56,8 @@ const filteredCourses = computed(() => {
   });
 });
 const { page, count, pageCount, start, end, visible } = useListPage(filteredCourses);
+const overviewCourses = computed(() => courses.value.slice(0, 4));
+const displayedCourses = computed(() => props.directory ? visible.value : overviewCourses.value);
 watch([searchQuery, statusFilter, mode], () => { page.value = 1; });
 const stats = computed(() => [
   { label: 'Accessible courses', icon: 'courses', tone: 'violet', testId: 'stat-courses', value: courses.value.length },
@@ -62,7 +65,12 @@ const stats = computed(() => [
   { label: 'Draft games', icon: 'draft', tone: 'amber', testId: 'stat-drafts', value: games.value.filter((game) => game.status === 'draft').length },
   { label: 'Published games', icon: 'published', tone: 'green', testId: 'stat-published', value: games.value.filter((game) => game.status === 'published').length },
 ] as const);
-const recentGames = computed(() => games.value.slice(0, 4));
+const gameDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+const recentGames = computed(() => games.value.flatMap((game) => {
+  if (!game.updated_at) return [];
+  const updatedAt = Date.parse(game.updated_at);
+  return Number.isFinite(updatedAt) ? [{ game, updatedAt }] : [];
+}).sort((a, b) => b.updatedAt - a.updatedAt || b.game.id - a.game.id).slice(0, 4));
 useUnsavedGuard(computed(() =>
   newCourse.code !== '' || newCourse.title !== '' || newCourse.description !== '',
 ));
@@ -80,7 +88,8 @@ function handleCreateCourse(): void {
   createError.value = null;
   fieldErrors.value = {};
   if (!newCourse.code.trim() || !newCourse.title.trim()) {
-    createError.value = 'Course code and title are required.';
+    if (!newCourse.code.trim()) fieldErrors.value.code = ['Enter a course code.'];
+    if (!newCourse.title.trim()) fieldErrors.value.title = ['Enter a title.'];
     return;
   }
 
@@ -138,22 +147,16 @@ function handleCreateCourse(): void {
         <p v-if="createError" role="alert" class="error-banner">{{ createError }}</p>
         <form @submit.prevent="handleCreateCourse">
           <div class="form-grid">
-            <label>
-              <span>Course code *</span>
-              <input ref="courseCode" v-model="newCourse.code" type="text" placeholder="e.g. CS101" :disabled="!canMutate" />
-              <small v-if="fieldErrors.code" class="field-err">{{ fieldErrors.code[0] }}</small>
-            </label>
-            <label>
-              <span>Title *</span>
-              <input v-model="newCourse.title" type="text" placeholder="Intro to Algorithms" :disabled="!canMutate" />
-              <small v-if="fieldErrors.title" class="field-err">{{ fieldErrors.title[0] }}</small>
-            </label>
+            <FormField v-slot="{ input }" label="Course code" :error="fieldErrors.code?.[0]">
+              <input ref="courseCode" v-bind="input" v-model="newCourse.code" type="text" placeholder="e.g. CS101" :disabled="!canMutate" />
+            </FormField>
+            <FormField v-slot="{ input }" label="Title" :error="fieldErrors.title?.[0]">
+              <input v-bind="input" v-model="newCourse.title" type="text" :disabled="!canMutate" />
+            </FormField>
           </div>
-          <label class="full-field">
-            <span>Description</span>
-            <textarea v-model="newCourse.description" rows="2" :disabled="!canMutate" />
-            <small v-if="fieldErrors.description" class="field-err">{{ fieldErrors.description[0] }}</small>
-          </label>
+          <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
+            <textarea v-bind="input" v-model="newCourse.description" rows="2" :disabled="!canMutate" />
+          </FormField>
           <button type="submit" class="btn-primary" :disabled="!canMutate">
             {{ pending === 'create' ? 'Creating…' : 'Create Course' }}
           </button>
@@ -164,10 +167,10 @@ function handleCreateCourse(): void {
         <section class="card course-catalog" aria-label="Course catalog">
           <div class="toolbar">
             <div class="title-wrap">
-              <h2>{{ directory ? 'Course catalog' : 'Courses' }}</h2>
-              <span v-if="!loading && !loadError" class="meta-text">{{ count }} {{ count === 1 ? 'course' : 'courses' }}</span>
+              <h2>{{ directory ? 'Course catalog' : 'Courses at a glance' }}</h2>
+              <span v-if="directory && !loading && !loadError" class="meta-text">{{ count }} {{ count === 1 ? 'course' : 'courses' }}</span>
             </div>
-            <div class="filters">
+            <div v-if="directory" class="filters">
               <CatalogSearch v-model="searchQuery" label="Search courses" placeholder="Search code or title" />
               <select v-model="statusFilter" aria-label="Filter by status">
                 <option value="all">All statuses</option>
@@ -175,48 +178,60 @@ function handleCreateCourse(): void {
                 <option value="archived">Archived</option>
               </select>
             </div>
+            <RouterLink v-else :to="{ name: 'courses' }" class="btn-link">View courses <AppIcon name="arrow" /></RouterLink>
           </div>
 
-          <p v-if="loading" role="status" data-testid="loading-state">Loading courses…</p>
+          <p v-if="loading" role="status" class="empty-state" data-testid="loading-state">Loading courses…</p>
           <div v-else-if="loadError" class="error-banner" data-testid="error-state">
             <p role="alert">{{ loadError }}</p>
             <button type="button" class="btn-link" @click="reload">Retry</button>
           </div>
-          <p v-else-if="count === 0" class="empty-state" data-testid="empty-state">
+          <p v-else-if="displayedCourses.length === 0" class="empty-state" data-testid="empty-state">
             {{ courses.length === 0 ? 'Create a course to start building escape rooms.' : 'No courses match these filters.' }}
           </p>
           <template v-else>
             <div class="course-list">
-              <article v-for="course in visible" :key="course.id" class="course-row">
+              <article v-for="course in displayedCourses" :key="course.id" class="course-row catalog-row">
                 <span class="course-icon" aria-hidden="true"><AppIcon name="courses" /></span>
                 <div class="course-details">
-                  <RouterLink :to="{ name: 'course-detail', params: { courseId: course.id } }" class="course-link">
+                  <RouterLink :to="{ name: 'course-detail', params: { courseId: course.id } }" class="catalog-link course-link"
+                    :aria-label="`Open course ${course.title}`">
                     {{ course.title }}
                   </RouterLink>
                   <p class="meta-text">{{ course.code }}</p>
-                  <p v-if="course.description" class="meta-text">{{ course.description }}</p>
+                  <p v-if="directory && course.description" class="meta-text catalog-description">{{ course.description }}</p>
                 </div>
                 <StatusBadge :status="course.status" />
+                <span v-if="directory" class="catalog-action" aria-hidden="true">
+                  <span class="action-text">Open course</span><AppIcon name="arrow" />
+                </span>
               </article>
             </div>
-            <ListPagination v-model="page" label="Course pages" :pages="pageCount" :total="count" :start="start" :end="end" />
+            <ListPagination v-if="directory" v-model="page" label="Course pages" :pages="pageCount" :total="count" :start="start" :end="end" />
           </template>
         </section>
 
-        <section v-if="!directory && !loading && !loadError" class="card recent-games" aria-label="Recent games">
+        <section v-if="!directory && !loading && !loadError" class="card recent-games" aria-label="Recently updated games">
           <div class="section-header">
-            <h2>Recent games</h2>
-            <RouterLink :to="{ name: 'games' }" class="all-games">All games <AppIcon name="arrow" /></RouterLink>
+            <h2>Recently updated games</h2>
+            <RouterLink :to="{ name: 'games' }" class="btn-link">View games <AppIcon name="arrow" /></RouterLink>
           </div>
           <ul v-if="recentGames.length" class="recent-list">
-            <li v-for="game in recentGames" :key="game.id">
-              <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="course-link">
-                {{ game.title }}
+            <li v-for="{ game, updatedAt } in recentGames" :key="game.id">
+              <div class="recent-game-details">
+                <div class="title-wrap">
+                  <strong>{{ game.title }}</strong>
+                  <StatusBadge :status="game.status" />
+                </div>
+                <p class="meta-text">Updated <time :datetime="game.updated_at ?? undefined">{{ gameDate.format(updatedAt) }}</time></p>
+              </div>
+              <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-link"
+                :aria-label="`${game.status === 'draft' ? 'Resume editing' : 'Open workspace for'} ${game.title}`">
+                {{ game.status === 'draft' ? 'Resume editing' : 'Open workspace' }} <AppIcon name="arrow" />
               </RouterLink>
-              <StatusBadge :status="game.status" />
             </li>
           </ul>
-          <p v-else class="empty-state">Games appear here after you create them in a course.</p>
+          <p v-else class="empty-state">{{ games.length ? 'No game update dates available.' : 'Games appear here after you create them in a course.' }}</p>
         </section>
       </div>
     </template>
@@ -257,25 +272,23 @@ function handleCreateCourse(): void {
 .metric-icon.green { background: var(--success-soft); color: var(--success-ink); }
 .stat-label { color: var(--muted); font-size: .83rem; }
 .stat-value { line-height: 1.15; font-size: 1.9rem; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
-.dashboard-columns.with-recent { display: grid; grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); align-items: start; gap: var(--space-3); }
+.dashboard-columns.with-recent { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, .85fr); align-items: start; gap: var(--space-3); }
 .course-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: .68rem;
-  border-top: 1px solid var(--line);
-  padding: .8rem 0;
+  padding: .65rem .5rem;
 }
-.course-link { font-weight: 650; text-decoration: none; color: var(--ink); overflow-wrap: anywhere; }
-.course-link:hover, .course-link:focus-visible { color: var(--accent); text-decoration: underline; }
 .course-details { min-width: 0; }
-.all-games { display: inline-flex; align-items: center; gap: .25rem; font-size: .83rem; font-weight: 650; text-decoration: none; }
+.catalog-description { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .recent-list { list-style: none; padding: 0; margin: 0; }
-.recent-list li { display: flex; align-items: center; justify-content: space-between; gap: .65rem; padding: .8rem 0; border-top: 1px solid var(--line); }
+.recent-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .65rem; padding: .7rem 0; border-top: 1px solid var(--line); }
+.recent-game-details { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 1150px) { .dashboard-columns.with-recent { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width: 580px) {
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
-  .course-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .course-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .course-icon { display: none; }
 }
 </style>

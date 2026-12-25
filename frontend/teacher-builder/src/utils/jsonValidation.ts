@@ -2,11 +2,9 @@ const MAX_JSON_BYTES = 16384;
 const MAX_JSON_DEPTH = 4;
 const UNSAFE_PATTERN = /<\s*script|javascript:|on(?:error|load|click|mouseover)\s*=/i;
 
-export interface JsonValidationResult {
-  valid: boolean;
-  parsed: Record<string, unknown> | null;
-  error: string | null;
-}
+export type JsonValidationResult =
+  | { valid: true; parsed: Record<string, unknown> | null; error: null }
+  | { valid: false; parsed: null; error: string };
 
 function measureDepth(value: unknown, current = 1): number {
   if (typeof value !== 'object' || value === null) {

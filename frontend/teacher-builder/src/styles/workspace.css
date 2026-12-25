@@ -10,7 +10,7 @@
   --ink: #191e34;
   --muted: #596178;
   --line: #e2e5ef;
-  --control-line: #c5cadd;
+  --control-line: #7c859d;
   --accent: #5145cd;
   --accent-hover: #4035ad;
   --accent-soft: #eeebff;
@@ -102,6 +102,9 @@ a { color: var(--accent); }
   min-width: 0;
 }
 .field, .full-field { margin-bottom: var(--space-3); }
+.form-grid .field, .inline-form .field { margin-bottom: 0; }
+.inline-form.enrollment-form { align-items: flex-end; }
+.enrollment-form .field { flex: 1 1 15rem; max-width: 29rem; }
 .form-actions { margin-top: var(--space-3); }
 input, select, textarea {
   min-width: 0;
@@ -116,6 +119,8 @@ input, select, textarea {
 }
 input, select { min-height: 2.5rem; }
 textarea { resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+:is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); }
 :is(input, select, textarea):disabled { background: var(--surface-alt); color: var(--muted); }
 .mono { font-family: ui-monospace, Consolas, monospace; }
 .field-err, small[role="alert"] { color: var(--danger); }
@@ -133,6 +138,8 @@ textarea { resize: vertical; }
   font-weight: 650;
   line-height: 1.25;
   text-decoration: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .btn-primary { color: white; background: var(--accent); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -176,10 +183,82 @@ textarea { resize: vertical; }
 .data-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .data-table th, .data-table td { border-top: 1px solid var(--line); text-align: left; padding: .65rem .45rem; }
 .data-table th { color: var(--muted); font-weight: 600; }
+.data-table td { overflow-wrap: anywhere; }
 .table-overflow { max-width: 100%; overflow-x: auto; }
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin: 0 0 var(--space-3);
+}
+.section-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.5rem;
+  padding: .4rem .7rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.section-nav a:hover, .section-nav a:focus-visible { background: var(--accent-soft); color: var(--accent-hover); }
+.section-nav span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.danger-section { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
+.danger-section .meta-text { margin-top: var(--space-1); }
+.order-index {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.9rem;
+  min-height: 1.9rem;
+  padding: 0 .3rem;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  border-radius: var(--radius-sm);
+  font-size: .85rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-row {
+  position: relative;
+  border-top: 1px solid var(--line);
+  transition: background-color .15s ease;
+}
+.catalog-row:hover, .catalog-row:focus-within { background: var(--surface-alt); }
+.catalog-row:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-sm); }
+.catalog-link {
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.catalog-link::after { content: ''; position: absolute; inset: 0; }
+.catalog-row:hover .catalog-link, .catalog-link:focus-visible { color: var(--accent-hover); text-decoration: underline; }
+.catalog-action { display: inline-flex; align-items: center; gap: .35rem; color: var(--accent-hover); font-size: .82rem; font-weight: 650; }
+.catalog-action .app-icon { width: 1rem; height: 1rem; }
+.type-pill {
+  padding: .15rem .45rem;
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+  border-radius: 999px;
+  font-size: .78rem;
+}
+.preview-room h3 { margin-top: var(--space-3); }
+.preview-object-list { list-style: none; padding: 0; margin: 0; }
+.read-summary { display: flex; flex-wrap: wrap; gap: .65rem; margin: 0 0 .65rem; }
+.read-summary span { padding: .35rem .65rem; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-hover); }
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-row { transition: none; }
+}
 
 @media (max-width: 560px) {
   .card { padding: var(--space-3); }
   .filters { width: 100%; }
   .filters input { flex: 1 1 11rem; }
+  .catalog-action .action-text { display: none; }
+  .data-table th, .data-table td { padding-inline: .35rem; }
 }

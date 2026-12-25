@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiClientError } from '../api/client';
+import FormField from '../components/FormField.vue';
 import { useAuthStore } from '../stores/authStore';
 
 const router = useRouter();
@@ -12,6 +13,7 @@ const password = ref('');
 const errorMessage = ref<string | null>(authStore.state.sessionMessage);
 const fieldErrors = ref<Record<string, string[]>>({});
 const isSubmitting = ref(false);
+const showPassword = ref(false);
 
 async function handleSubmit(): Promise<void> {
   if (isSubmitting.value) return;
@@ -19,7 +21,10 @@ async function handleSubmit(): Promise<void> {
   fieldErrors.value = {};
 
   if (!email.value.trim() || !password.value) {
-    errorMessage.value = 'Email and password are required.';
+    fieldErrors.value = {
+      email: !email.value.trim() ? ['Enter your email address.'] : [],
+      password: !password.value ? ['Enter your password.'] : [],
+    };
     return;
   }
 
@@ -46,16 +51,19 @@ async function handleSubmit(): Promise<void> {
     <p class="subtitle">Use your EduQuest account to open the teaching workspace.</p>
     <p v-if="errorMessage" role="alert" class="error-banner">{{ errorMessage }}</p>
     <form @submit.prevent="handleSubmit">
-      <label class="field">
-        <span>Email</span>
-        <input v-model="email" type="email" autocomplete="username" :disabled="isSubmitting" />
-        <small v-if="fieldErrors.email">{{ fieldErrors.email[0] }}</small>
-      </label>
-      <label class="field">
-        <span>Password</span>
-        <input v-model="password" type="password" autocomplete="current-password" :disabled="isSubmitting" />
-        <small v-if="fieldErrors.password">{{ fieldErrors.password[0] }}</small>
-      </label>
+      <FormField v-slot="{ input }" label="Email" :error="fieldErrors.email?.[0]">
+        <input v-bind="input" v-model="email" type="email" autocomplete="username" :disabled="isSubmitting" />
+      </FormField>
+      <FormField v-slot="{ input }" label="Password" :error="fieldErrors.password?.[0]">
+        <div class="password-control">
+          <input v-bind="input" v-model="password" :type="showPassword ? 'text' : 'password'"
+            autocomplete="current-password" :disabled="isSubmitting" />
+          <button type="button" class="btn-secondary" :disabled="isSubmitting"
+            :aria-label="showPassword ? 'Hide password' : 'Show password'" @click="showPassword = !showPassword">
+            {{ showPassword ? 'Hide' : 'Show' }}
+          </button>
+        </div>
+      </FormField>
       <button type="submit" class="btn-primary" :disabled="isSubmitting">
         {{ isSubmitting ? 'Signing in...' : 'Sign In' }}
       </button>
@@ -83,5 +91,6 @@ async function handleSubmit(): Promise<void> {
 .login-brand { display: flex; align-items: center; gap: .65rem; font-weight: 650; margin-bottom: 1.65rem; }
 .login-brand span { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: .65rem; background: var(--accent); color: white; }
 .login-card form { margin-top: 1.4rem; }
-.login-card form button { width: 100%; }
+.login-card form button[type="submit"] { width: 100%; }
+.password-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { coursesApi } from '../api/courses';
 import { gamesApi } from '../api/games';
@@ -7,6 +7,7 @@ import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
 import CatalogSearch from '../components/CatalogSearch.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
+import FormField from '../components/FormField.vue';
 import ListPagination from '../components/ListPagination.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { useListPage } from '../composables/useListPage';
@@ -21,9 +22,14 @@ const newGame = reactive({ title: '', description: '' });
 const newStudentId = ref('');
 const showArchiveConfirm = ref(false);
 const showGameForm = ref(false);
+const gameTitleInput = ref<HTMLInputElement | null>(null);
+let openedGameIntent: number | null = null;
 const saveMessage = ref<string | null>(null);
 const saveError = ref<string | null>(null);
 const enrollError = ref<string | null>(null);
+const enrollMessage = ref<string | null>(null);
+const statusError = ref<{ id: number; message: string } | null>(null);
+const statusMessage = ref<string | null>(null);
 const gameError = ref<string | null>(null);
 const fieldErrors = ref<Record<string, string[]>>({});
 const enrollFields = ref<Record<string, string[]>>({});
@@ -66,7 +72,10 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
     newStudentId.value = '';
     showArchiveConfirm.value = false;
     showGameForm.value = false;
+    openedGameIntent = null;
     saveMessage.value = saveError.value = enrollError.value = gameError.value = null;
+    enrollMessage.value = statusMessage.value = null;
+    statusError.value = null;
     fieldErrors.value = enrollFields.value = gameFields.value = {};
     gameQuery.value = studentQuery.value = '';
     gameStatus.value = studentStatus.value = 'all';
@@ -91,10 +100,34 @@ const studentPage = studentList.page;
 watch([gameQuery, gameStatus, courseId], () => { gamePage.value = 1; });
 watch([studentQuery, studentStatus, courseId], () => { studentPage.value = 1; });
 const isDirty = computed(() => course.value !== undefined && courseChanged(course.value));
-useUnsavedGuard(computed(() =>
-  isDirty.value || newStudentId.value !== '' ||
-  newGame.title !== '' || newGame.description !== '',
-));
+const archiveDrafts = computed(() => [
+  isDirty.value ? 'unsaved course details' : '',
+  newStudentId.value !== '' ? 'the student ID you entered' : '',
+  newGame.title !== '' || newGame.description !== '' ? 'the new game draft' : '',
+].filter(Boolean));
+const archiveMessage = computed(() => {
+  const effect = 'Archiving prevents new enrollments and preserves existing records.';
+  if (!archiveDrafts.value.length) return effect;
+  return `${effect}\n\nContinuing will discard ${archiveDrafts.value.join(', ')} only after archiving succeeds. Cancel to save or keep editing.`;
+});
+useUnsavedGuard(computed(() => archiveDrafts.value.length > 0));
+
+async function openGameForm(): Promise<void> {
+  showGameForm.value = true;
+  await nextTick();
+  gameTitleInput.value?.focus();
+}
+
+watch([courseId, () => route.query.createGame, canMutate], ([id, intent, ready]) => {
+  if (intent !== '1') {
+    openedGameIntent = null;
+    return;
+  }
+  if (id !== null && ready && openedGameIntent !== id) {
+    openedGameIntent = id;
+    void openGameForm();
+  }
+});
 
 function handleSaveCourse(): void {
   if (!canMutate.value || !isDirty.value) return;
@@ -116,12 +149,19 @@ function handleSaveCourse(): void {
 
 function handleArchiveCourse(): void {
   if (!canMutate.value || !showArchiveConfirm.value || course.value?.status !== 'active') return;
-  showArchiveConfirm.value = false;
   saveError.value = saveMessage.value = null;
   void mutate('archive', ({ identity }) => coursesApi.archive(identity), ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, course: updated };
+    fillCourse(updated);
+    Object.assign(newGame, { title: '', description: '' });
+    newStudentId.value = '';
+    showGameForm.value = false;
+    fieldErrors.value = enrollFields.value = gameFields.value = {};
+    enrollError.value = gameError.value = null;
+    showArchiveConfirm.value = false;
     saveMessage.value = 'Course archived.';
   }, (error) => {
+    showArchiveConfirm.value = false;
     saveError.value = requestMessage(error, 'Failed to archive course.');
   });
 }
@@ -129,10 +169,12 @@ function handleArchiveCourse(): void {
 function handleEnrollStudent(): void {
   if (!canMutate.value || course.value?.status !== 'active') return;
   enrollError.value = null;
+  enrollMessage.value = null;
   enrollFields.value = {};
-  const studentId = Number(newStudentId.value);
-  if (!Number.isSafeInteger(studentId) || studentId <= 0) {
-    enrollError.value = 'Enter a valid positive numeric student ID.';
+  const idText = String(newStudentId.value).trim();
+  const studentId = Number(idText);
+  if (!/^\d+$/.test(idText) || !Number.isSafeInteger(studentId) || studentId <= 0) {
+    enrollFields.value = { student_id: ['Enter a positive whole-number student ID.'] };
     return;
   }
 
@@ -143,6 +185,7 @@ function handleEnrollStudent(): void {
     studentQuery.value = '';
     studentStatus.value = 'all';
     studentPage.value = 1;
+    enrollMessage.value = `Student #${added.student_id} enrolled.`;
   }, (error) => {
     enrollError.value = requestMessage(error, 'Unable to enroll student.');
     enrollFields.value = validationErrors(error);
@@ -155,8 +198,8 @@ function handleEnrollmentStatusChange(enrollment: Enrollment, event: Event): voi
   select.value = enrollment.status;
   if (!canMutate.value || status === enrollment.status ||
       !enrollments.value.some((item) => item === enrollment)) return;
-  enrollError.value = null;
-  enrollFields.value = {};
+  statusError.value = null;
+  statusMessage.value = null;
 
   void mutate('enrollment-status', ({ identity }) =>
     coursesApi.updateEnrollmentStatus(identity, enrollment.id, status),
@@ -165,9 +208,12 @@ function handleEnrollmentStatusChange(enrollment: Enrollment, event: Event): voi
       ...snapshot,
       enrollments: snapshot.enrollments.map((item) => item.id === updated.id ? updated : item),
     };
+    statusMessage.value = `Student #${updated.student_id} status changed to ${updated.status}.`;
   }, (error) => {
-    enrollError.value = validationErrors(error).status?.[0] ??
-      requestMessage(error, 'Unable to update enrollment status.');
+    statusError.value = {
+      id: enrollment.id,
+      message: validationErrors(error).status?.[0] ?? requestMessage(error, 'Unable to update enrollment status.'),
+    };
   });
 }
 
@@ -176,7 +222,7 @@ function handleCreateGame(): void {
   gameError.value = null;
   gameFields.value = {};
   if (!newGame.title.trim()) {
-    gameError.value = 'Game title is required.';
+    gameFields.value = { title: ['Enter a game title.'] };
     return;
   }
 
@@ -200,92 +246,78 @@ function handleCreateGame(): void {
 
 <template>
   <AppLayout>
-    <BreadcrumbNav
-      :items="[
-        { label: 'Courses', to: '/courses' },
-        { label: course ? `${course.code} — ${course.title}` : 'Course' },
-      ]"
-    />
+    <BreadcrumbNav :items="[
+      { label: 'Courses', to: '/courses' },
+      { label: course?.code ?? 'Course' },
+    ]" />
 
-    <p v-if="loading" role="status">Loading course...</p>
+    <p v-if="loading" class="card empty-state" role="status">Loading course…</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
       <button v-if="courseId !== null" type="button" class="btn-secondary" @click="reload">Retry</button>
     </div>
 
     <template v-else-if="course">
-      <section class="card">
-        <div class="section-header">
+      <header class="page-header">
+        <div>
           <div class="title-wrap">
             <h1>{{ course.title }}</h1>
             <StatusBadge :status="course.status" />
           </div>
-          <button
-            v-if="course.status === 'active'"
-            type="button"
-            class="btn-danger"
-            data-testid="archive-course-btn"
-            :disabled="!canMutate"
-            @click="showArchiveConfirm = true"
-          >
-            Archive Course
-          </button>
+          <p>{{ course.code }}</p>
         </div>
+      </header>
+      <nav class="section-nav" aria-label="Course sections">
+        <a href="#course-overview">Overview</a>
+        <a href="#course-games">Games <span>{{ games.length }}</span></a>
+        <a href="#course-enrollments">Enrollments <span>{{ enrollments.length }}</span></a>
+      </nav>
 
-        <p v-if="saveMessage" class="success-banner">{{ saveMessage }}</p>
+      <section id="course-overview" class="card" aria-labelledby="course-overview-title" tabindex="-1">
+        <h2 id="course-overview-title" class="section-header">Course overview</h2>
+        <p v-if="saveMessage" class="success-banner" role="status">{{ saveMessage }}</p>
         <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
         <p v-if="pending === 'archive'" role="status">Archiving course…</p>
 
-        <form @submit.prevent="handleSaveCourse">
+        <form aria-label="Course details" @submit.prevent="handleSaveCourse">
           <div class="form-grid">
-            <label>
-              <span>Course Code</span>
-              <input v-model="editForm.code" type="text" :disabled="!canMutate" />
-              <small v-if="fieldErrors.code" class="field-err">{{ fieldErrors.code[0] }}</small>
-            </label>
-            <label>
-              <span>Title</span>
-              <input v-model="editForm.title" type="text" :disabled="!canMutate" />
-              <small v-if="fieldErrors.title" class="field-err">{{ fieldErrors.title[0] }}</small>
-            </label>
+            <FormField v-slot="{ input }" label="Course code" :error="fieldErrors.code?.[0]">
+              <input v-bind="input" v-model="editForm.code" type="text" :disabled="!canMutate" />
+            </FormField>
+            <FormField v-slot="{ input }" label="Title" :error="fieldErrors.title?.[0]">
+              <input v-bind="input" v-model="editForm.title" type="text" :disabled="!canMutate" />
+            </FormField>
           </div>
-          <label class="full-field">
-            <span>Description</span>
-            <textarea v-model="editForm.description" rows="2" :disabled="!canMutate" />
-            <small v-if="fieldErrors.description" class="field-err">{{ fieldErrors.description[0] }}</small>
-          </label>
-          <div class="form-actions">
-            <button type="submit" class="btn-primary" :disabled="!canMutate || !isDirty">
-              {{ pending === 'save' ? 'Saving...' : 'Save Changes' }}
-            </button>
-          </div>
+          <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
+            <textarea v-bind="input" v-model="editForm.description" rows="2" :disabled="!canMutate" />
+          </FormField>
+          <button type="submit" class="btn-primary" :disabled="!canMutate || !isDirty">
+            {{ pending === 'save' ? 'Saving…' : 'Save changes' }}
+          </button>
         </form>
       </section>
 
-      <section class="card">
+      <section id="course-games" class="card" aria-labelledby="course-games-title" tabindex="-1">
         <div class="section-header">
-          <h2>Escape-Room Games</h2>
-          <button type="button" class="btn-primary" :disabled="!canMutate" @click="showGameForm = !showGameForm">
-            {{ showGameForm ? 'Cancel' : '+ New Game' }}
+          <h2 id="course-games-title">Escape-room games</h2>
+          <button type="button" class="btn-secondary" :disabled="!canMutate"
+            :aria-expanded="showGameForm" @click="showGameForm ? showGameForm = false : openGameForm()">
+            {{ showGameForm ? 'Close form' : newGame.title || newGame.description ? 'Resume game draft' : '+ New game' }}
           </button>
         </div>
 
-        <form v-if="showGameForm" class="subform" @submit.prevent="handleCreateGame">
+        <form v-if="showGameForm" class="subform" aria-label="New game" @submit.prevent="handleCreateGame">
           <p v-if="gameError" role="alert" class="error-banner">{{ gameError }}</p>
           <div class="form-grid">
-            <label>
-              <span>Game Title *</span>
-              <input v-model="newGame.title" type="text" placeholder="The Cipher Lab" :disabled="!canMutate" />
-              <small v-if="gameFields.title" class="field-err">{{ gameFields.title[0] }}</small>
-            </label>
-            <label>
-              <span>Description</span>
-              <input v-model="newGame.description" type="text" placeholder="Optional intro" :disabled="!canMutate" />
-              <small v-if="gameFields.description" class="field-err">{{ gameFields.description[0] }}</small>
-            </label>
+            <FormField v-slot="{ input }" label="Game title" :error="gameFields.title?.[0]">
+              <input ref="gameTitleInput" v-bind="input" v-model="newGame.title" type="text" :disabled="!canMutate" />
+            </FormField>
+            <FormField v-slot="{ input }" label="Description" :error="gameFields.description?.[0]">
+              <input v-bind="input" v-model="newGame.description" type="text" :disabled="!canMutate" />
+            </FormField>
           </div>
           <button type="submit" class="btn-primary" :disabled="!canMutate">
-            {{ pending === 'game' ? 'Creating...' : 'Create Draft Game' }}
+            {{ pending === 'game' ? 'Creating…' : 'Create draft game' }}
           </button>
         </form>
 
@@ -309,7 +341,8 @@ function handleCreateGame(): void {
               </div>
               <p v-if="game.description" class="meta-text">{{ game.description }}</p>
             </div>
-            <RouterLink :to="`/games/${game.id}`" class="btn-link">
+            <RouterLink :to="{ name: 'game-workspace', params: { gameId: game.id } }" class="btn-link"
+              :aria-label="`Open builder for ${game.title}`">
               Open Builder →
             </RouterLink>
           </article>
@@ -318,22 +351,20 @@ function handleCreateGame(): void {
           :total="gameList.count.value" :start="gameList.start.value" :end="gameList.end.value" />
       </section>
 
-      <section class="card">
-        <h2>Student Enrollments</h2>
+      <section id="course-enrollments" class="card" aria-labelledby="course-enrollments-title" tabindex="-1">
+        <h2 id="course-enrollments-title">Student enrollments</h2>
         <p v-if="enrollError" role="alert" class="error-banner">{{ enrollError }}</p>
-        <p v-if="pending === 'enrollment-status'" role="status">Updating enrollment…</p>
-        <form class="inline-form" @submit.prevent="handleEnrollStudent">
-          <input
-            v-model="newStudentId"
-            type="number"
-            min="1"
-            placeholder="Student User ID"
-            aria-label="Student ID"
-            :disabled="!canMutate || course.status === 'archived'"
-          />
-          <small v-if="enrollFields.student_id" class="field-err">{{ enrollFields.student_id[0] }}</small>
+        <p v-if="enrollMessage" role="status" class="success-banner">{{ enrollMessage }}</p>
+        <form class="inline-form enrollment-form" aria-label="Add student" @submit.prevent="handleEnrollStudent">
+          <FormField v-slot="{ input }" label="Student User ID" :error="enrollFields.student_id?.[0]"
+            :hint="course.status === 'archived'
+              ? 'This archived course is closed to new enrollments.'
+              : 'Enter the numeric ID of an existing EduQuest student account.'">
+            <input v-bind="input" v-model="newStudentId" type="text" name="student_id" inputmode="numeric"
+              :readonly="course.status === 'archived'" :disabled="course.status === 'active' && !canMutate" />
+          </FormField>
           <button type="submit" class="btn-primary" :disabled="!canMutate || course.status === 'archived'">
-            {{ pending === 'enroll' ? 'Enrolling...' : 'Enroll Student' }}
+            {{ pending === 'enroll' ? 'Enrolling…' : 'Enroll student' }}
           </button>
         </form>
 
@@ -344,47 +375,60 @@ function handleCreateGame(): void {
             <option value="inactive">Inactive</option><option value="removed">Removed</option>
           </select>
         </div>
+        <p v-if="pending === 'enrollment-status'" role="status">Updating enrollment status…</p>
+        <p v-if="statusMessage" role="status" class="success-banner">{{ statusMessage }}</p>
+        <p v-if="statusError && !studentList.visible.value.some((item) => item.id === statusError?.id)"
+          role="alert" class="error-banner">{{ statusError.message }}</p>
         <p v-if="!filteredEnrollments.length" class="empty-state">
           {{ enrollments.length ? 'No enrollments match these filters.' : 'No students enrolled yet.' }}
         </p>
-        <div v-else class="table-overflow">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Student ID</th>
-              <th>Status</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in studentList.visible.value" :key="item.id">
-              <td>#{{ item.student_id }}</td>
-              <td><StatusBadge :status="item.status" /></td>
-              <td>
-                <select
-                  :value="item.status"
-                  aria-label="Enrollment status"
-                  :disabled="!canMutate"
-                  @change="handleEnrollmentStatusChange(item, $event)"
-                >
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                  <option value="removed">Removed</option>
-                </select>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <div v-else class="table-overflow" tabindex="0" role="region" aria-label="Enrollment records">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Student ID</th>
+                <th scope="col">Status</th>
+                <th scope="col">Change status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in studentList.visible.value" :key="item.id">
+                <td>#{{ item.student_id }}</td>
+                <td><StatusBadge :status="item.status" /></td>
+                <td>
+                  <select :value="item.status" aria-label="Enrollment status" :aria-describedby="statusError?.id === item.id ? `enrollment-error-${item.id}` : undefined"
+                    :aria-invalid="statusError?.id === item.id || undefined" :disabled="!canMutate"
+                    @change="handleEnrollmentStatusChange(item, $event)">
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="removed">Removed</option>
+                  </select>
+                  <p v-if="statusError?.id === item.id" :id="`enrollment-error-${item.id}`" class="field-err" role="alert">
+                    {{ statusError.message }}
+                  </p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <ListPagination v-model="studentPage" label="Enrollment pages" :pages="studentList.pageCount.value"
           :total="studentList.count.value" :start="studentList.start.value" :end="studentList.end.value" />
       </section>
 
+      <section v-if="course.status === 'active'" class="card danger-section" aria-label="Archive course">
+        <div>
+          <h2>Archive course</h2>
+          <p class="meta-text">Close the course to new enrollments.</p>
+        </div>
+        <button type="button" class="btn-danger-sm" data-testid="archive-course-btn"
+          :disabled="!canMutate" @click="showArchiveConfirm = true">Archive course</button>
+      </section>
+
       <ConfirmDialog
         :open="showArchiveConfirm"
-        title="Archive Course"
-        message="Archiving this course prevents new enrollments. Existing records remain preserved."
-        confirm-label="Archive Course"
+        title="Archive course"
+        :message="archiveMessage"
+        :confirm-label="archiveDrafts.length ? 'Discard and archive' : 'Archive course'"
         :busy="pending === 'archive'"
         @confirm="handleArchiveCourse"
         @cancel="showArchiveConfirm = false"

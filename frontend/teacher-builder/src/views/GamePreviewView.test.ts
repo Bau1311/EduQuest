@@ -136,7 +136,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
 
     await wrapper.find('[data-testid="preview-publish-btn"]').trigger('click');
-    await wrapper.find('.dialog-box .btn-danger').trigger('click');
+    await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.text()).toContain('Game published successfully.');

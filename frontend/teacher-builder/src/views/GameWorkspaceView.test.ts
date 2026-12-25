@@ -92,7 +92,7 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
     expect(wrapper.find('[data-testid="readonly-banner"]').exists()).toBe(false);
 
     await wrapper.find('[data-testid="publish-game-btn"]').trigger('click');
-    await wrapper.find('.dialog-box .btn-danger').trigger('click');
+    await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.find('[data-testid="readonly-banner"]').exists()).toBe(true);

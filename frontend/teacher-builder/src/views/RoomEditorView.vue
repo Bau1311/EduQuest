@@ -5,6 +5,7 @@ import { gamesApi } from '../api/games';
 import { roomsApi } from '../api/rooms';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
+import FormField from '../components/FormField.vue';
 import GameObjectEditorPanel from '../components/GameObjectEditorPanel.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { requestMessage, routeId, useResourceRequest, validationErrors } from '../composables/useResourceRequest';
@@ -62,8 +63,12 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
 const game = computed(() => data.value?.game);
 const room = computed(() => data.value?.room);
 const isDraft = computed(() => game.value?.status === 'draft');
-const isDirty = computed(() => isDraft.value && room.value !== undefined && roomChanged(room.value));
+const isDirty = computed(() => room.value !== undefined && roomChanged(room.value));
 useUnsavedGuard(isDirty);
+
+function discardRoomDraft(): void {
+  if (room.value) fillRoom(room.value);
+}
 
 function handleSaveRoom(): void {
   if (!isDraft.value || !canMutate.value || !isDirty.value) return;
@@ -72,7 +77,7 @@ function handleSaveRoom(): void {
 
   const layoutCheck = validateJsonConfigText(editForm.layoutText, true);
   if (!layoutCheck.valid) {
-    saveError.value = layoutCheck.error;
+    fieldErrors.value = { layout: [layoutCheck.error] };
     return;
   }
 
@@ -106,46 +111,47 @@ function handleSaveRoom(): void {
       ]"
     />
 
-    <p v-if="loading" role="status">Loading room editor...</p>
+    <p v-if="loading" class="card empty-state" role="status">Loading room editor…</p>
     <div v-else-if="loadError" class="error-banner">
       <p role="alert">{{ loadError }}</p>
       <button v-if="roomIdentity" type="button" class="btn-secondary" @click="reload">Retry</button>
     </div>
 
     <template v-if="game && room && !loadError">
-      <section class="card">
-        <div class="section-header">
+      <header class="page-header">
+        <div class="title-wrap">
           <h1>{{ room.name }}</h1>
           <StatusBadge :status="game.status" />
         </div>
+      </header>
+      <section class="card">
+        <h2 class="section-header">Room details</h2>
 
-        <p v-if="saveMessage" class="success-banner">{{ saveMessage }}</p>
+        <p v-if="saveMessage" role="status" class="success-banner">{{ saveMessage }}</p>
         <p v-if="saveError" role="alert" class="error-banner">{{ saveError }}</p>
 
         <form @submit.prevent="handleSaveRoom">
-          <label class="field">
-            <span>Room Name</span>
-            <input v-model="editForm.name" type="text" :disabled="!isDraft || !canMutate" />
-            <small v-if="fieldErrors.name">{{ fieldErrors.name[0] }}</small>
-          </label>
-          <label class="field">
-            <span>Description</span>
-            <textarea v-model="editForm.description" rows="2" :disabled="!isDraft || !canMutate" />
-            <small v-if="fieldErrors.description">{{ fieldErrors.description[0] }}</small>
-          </label>
-          <label class="field">
-            <span>Layout JSON</span>
-            <textarea v-model="editForm.layoutText" rows="3" class="mono" :disabled="!isDraft || !canMutate" />
-            <small v-if="fieldErrors.layout">{{ fieldErrors.layout[0] }}</small>
-          </label>
+          <FormField v-slot="{ input }" label="Room name" :error="fieldErrors.name?.[0]">
+            <input v-bind="input" v-model="editForm.name" type="text" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
+          </FormField>
+          <FormField v-slot="{ input }" label="Description" :error="fieldErrors.description?.[0]">
+            <textarea v-bind="input" v-model="editForm.description" rows="2" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
+          </FormField>
+          <FormField v-slot="{ input }" label="Layout JSON" :error="fieldErrors.layout?.[0]">
+            <textarea v-bind="input" v-model="editForm.layoutText" rows="3" class="mono" :readonly="!isDraft" :disabled="isDraft && !canMutate" />
+          </FormField>
           <button
             v-if="isDraft"
             type="submit"
             class="btn-primary"
             :disabled="!canMutate || !isDirty"
           >
-            {{ pending === 'save' ? 'Saving...' : 'Save Room' }}
+            {{ pending === 'save' ? 'Saving…' : 'Save room' }}
           </button>
+          <div v-else-if="isDirty" class="actions-row">
+            <p class="note">Your unsaved room details are retained here for copying.</p>
+            <button type="button" class="btn-secondary" @click="discardRoomDraft">Discard room draft</button>
+          </div>
         </form>
       </section>
 
@@ -159,60 +165,8 @@ function handleSaveRoom(): void {
 
       <section class="card">
         <h2>Challenges</h2>
-        <p>Challenge authoring is unavailable pending a response that protects existing answers.</p>
+        <p class="meta-text">Challenge authoring is unavailable pending a response that protects existing answers.</p>
       </section>
     </template>
   </AppLayout>
 </template>
-
-<style scoped>
-.card {
-  background: #fff;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 1.25rem;
-  margin-bottom: 1.25rem;
-}
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1rem;
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 0.85rem;
-}
-.field input,
-.field textarea {
-  padding: 0.45rem 0.65rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-}
-.mono {
-  font-family: ui-monospace, monospace;
-  font-size: 0.85rem;
-}
-.btn-primary {
-  padding: 0.45rem 0.9rem;
-  border: none;
-  background: #2563eb;
-  color: #fff;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.error-banner {
-  padding: 0.6rem;
-  background: #fee2e2;
-  color: #991b1b;
-  border-radius: 6px;
-}
-.success-banner {
-  padding: 0.6rem;
-  background: #dcfce7;
-  color: #166534;
-  border-radius: 6px;
-}
-</style>
