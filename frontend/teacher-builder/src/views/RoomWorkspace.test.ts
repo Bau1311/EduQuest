@@ -31,7 +31,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(layout: OpaqueJson | null) {
+async function open(
+  layout: OpaqueJson | null,
+  normalizeLayout: (value: OpaqueJson | null) => OpaqueJson | null = (value) => value,
+) {
   let saved = { ...room, layout };
   fetchMock.mockImplementation(async (url, init) => {
     const { pathname } = new URL(url);
@@ -41,6 +44,7 @@ async function open(layout: OpaqueJson | null) {
         const payload = JSON.parse(String(init.body));
         payloads.push(payload);
         saved = { ...saved, ...payload };
+        if ('layout' in payload) saved.layout = normalizeLayout(payload.layout);
       }
       return Response.json({ data: saved });
     }
@@ -92,5 +96,24 @@ it('opens Advanced on invalid input and sends explicit empty and null layouts se
   await form.trigger('submit');
   await flushPromises();
   expect(payloads).toEqual([{ layout: {} }, { layout: null }]);
+  wrapper.unmount();
+});
+
+it('uses the API returned empty array after an empty object save without rewriting it', async () => {
+  const wrapper = await open(null, (value) =>
+    value && Object.keys(value).length === 0 ? [] : value);
+  const form = wrapper.get('#room-details-form');
+  const layout = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="Layout JSON"]');
+  await layout.setValue('{}');
+  await form.trigger('submit');
+  await flushPromises();
+  expect(layout.element.value).toBe('[]');
+  expect(wrapper.text()).not.toContain('Unsaved room changes');
+
+  await form.get('input').setValue('Updated room');
+  await form.trigger('submit');
+  await flushPromises();
+  expect(payloads).toEqual([{ layout: {} }, { name: 'Updated room' }]);
+  expect(layout.element.value).toBe('[]');
   wrapper.unmount();
 });

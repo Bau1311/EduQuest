@@ -177,7 +177,7 @@ function handleSaveRoom(): void {
               <textarea v-bind="input" v-model="editForm.description" rows="3" maxlength="5000" :readonly="!isDraft || !canMutate" />
             </FormField>
             <JsonConfigField v-model="editForm.layoutText" label="Layout JSON"
-              help="Use null for no layout, or supply an existing JSON object or array."
+              help="Use null for no layout. An empty object may be returned as an empty array after saving."
               :error="fieldErrors.layout?.[0]" :readonly="!isDraft || !canMutate" />
             <div v-if="isDirty" class="actions-row">
               <p v-if="!isDraft" class="note">Your unsaved room details are retained here for copying.</p>
