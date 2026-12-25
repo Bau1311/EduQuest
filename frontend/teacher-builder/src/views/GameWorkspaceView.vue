@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
+import { ApiClientError } from '../api/client';
 import { gamesApi } from '../api/games';
 import { moveSibling } from '../api/reorder';
 import { roomsApi } from '../api/rooms';
@@ -13,6 +14,8 @@ import { requestMessage, routeId, useResourceRequest, validationErrors } from '.
 import { useUnsavedGuard } from '../composables/useUnsavedGuard';
 import { tf, vi } from '../i18n';
 import type { Game } from '../types/api';
+import type { IncompleteChallengeInfo } from '../utils/challengePlaceholder';
+import { verifyGamePublishReadiness } from '../utils/publishGuard';
 
 const route = useRoute();
 const gameId = computed(() => routeId(route.params.gameId));
@@ -25,6 +28,8 @@ const roomError = ref<string | null>(null);
 const saveFields = ref<Record<string, string[]>>({});
 const roomFields = ref<Record<string, string[]>>({});
 const confirmAction = ref<'publish' | 'archive' | null>(null);
+const incompleteChallenges = ref<IncompleteChallengeInfo[]>([]);
+const readinessStatus = ref<'unknown' | 'ready' | 'incomplete'>('unknown');
 
 function fillGame(game: Game): void {
   editForm.title = game.title;
@@ -45,12 +50,30 @@ const { data, loading, loadError, pending, canMutate, reload, mutate } = useReso
   },
   loaded(current, previous) {
     if (!previous || !gameChanged(previous.game)) fillGame(current.game);
+    if (!previous && current.game.status === 'draft' && current.rooms.length > 0) {
+      void verifyGamePublishReadiness(current.game.id, undefined, current.rooms)
+        .then((res) => {
+          if (res.allowed) {
+            incompleteChallenges.value = [];
+            readinessStatus.value = 'ready';
+          } else if (res.reason === 'incomplete_challenges') {
+            incompleteChallenges.value = res.incomplete;
+            readinessStatus.value = 'incomplete';
+          }
+        })
+        .catch(() => {});
+    } else if (current.rooms.length === 0) {
+      incompleteChallenges.value = [];
+      readinessStatus.value = current.game.status === 'draft' ? 'ready' : 'unknown';
+    }
   },
   reset() {
     Object.assign(editForm, { title: '', description: '' });
     newRoomName.value = newRoomDescription.value = '';
     confirmAction.value = saveMessage.value = saveError.value = roomError.value = null;
     saveFields.value = roomFields.value = {};
+    incompleteChallenges.value = [];
+    readinessStatus.value = 'unknown';
   },
 });
 const game = computed(() => data.value?.game);
@@ -106,7 +129,19 @@ function executeLifecycleAction(): void {
       (action === 'publish' ? !isDraft.value : game.value?.status === 'archived')) return;
   saveError.value = saveMessage.value = null;
   saveFields.value = {};
-  void mutate(action, ({ identity }) => gamesApi[action](identity), ({ data: updated }, snapshot) => {
+  void mutate(action, async ({ identity, data: snapshot }) => {
+    if (action === 'publish') {
+      const check = await verifyGamePublishReadiness(identity, undefined, snapshot.rooms);
+      if (!check.allowed) {
+        incompleteChallenges.value = check.incomplete;
+        readinessStatus.value = check.reason === 'incomplete_challenges' ? 'incomplete' : 'unknown';
+        throw new ApiClientError(422, 'INCOMPLETE_CHALLENGES', check.message);
+      }
+      incompleteChallenges.value = [];
+      readinessStatus.value = 'ready';
+    }
+    return gamesApi[action](identity);
+  }, ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, game: updated };
     fillGame(updated);
     clearRoomDraft();
@@ -206,6 +241,21 @@ function handleDeleteRoom(roomId: number): void {
       <div v-if="!isDraft" class="info-banner" data-testid="readonly-banner">
         Trò chơi đang ở trạng thái <strong>{{ vi.status[game.status] ?? game.status }}</strong>. Trò chơi đã xuất bản hoặc lưu trữ không thể chỉnh sửa trực tiếp.
       </div>
+      <section v-else-if="incompleteChallenges.length > 0" class="card warn-banner" data-testid="incomplete-challenges-banner" role="status">
+        <h2>Cần hoàn thiện nội dung trước khi xuất bản</h2>
+        <p>Còn {{ incompleteChallenges.length }} thử thách từ mẫu đang dùng đáp án tạm:</p>
+        <ul>
+          <li v-for="item in incompleteChallenges" :key="item.challengeId">
+            <strong>{{ item.roomName }}</strong> — {{ item.challengeTitle }}
+            <RouterLink :to="`/games/${game.id}/rooms/${item.roomId}`" class="btn-link">
+              Mở phòng chỉnh sửa →
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+      <p v-else-if="readinessStatus === 'ready' && rooms.length > 0" class="success-banner" role="status">
+        Trạng thái: Đã hoàn thiện nội dung, sẵn sàng xuất bản.
+      </p>
 
       <section class="card">
         <h2 class="section-header">{{ vi.gameWorkspace.detailsHeading }}</h2>

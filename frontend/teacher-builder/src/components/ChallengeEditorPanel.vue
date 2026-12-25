@@ -9,6 +9,7 @@ import type {
   ChallengeType,
   GameObject,
 } from '../types/api';
+import { isPlaceholderChallenge, stripPlaceholderMarker } from '../utils/challengePlaceholder';
 import { validateJsonConfigText } from '../utils/jsonValidation';
 import StatusBadge from './StatusBadge.vue';
 
@@ -53,7 +54,7 @@ function startEdit(challenge: ChallengeAuthor): void {
   form.gameObjectId = challenge.game_object_id ? String(challenge.game_object_id) : '';
   form.status = challenge.status;
   form.publicConfigText = JSON.stringify(challenge.public_config, null, 2);
-  form.secretConfigText = JSON.stringify(challenge.secret_config, null, 2);
+  form.secretConfigText = JSON.stringify(stripPlaceholderMarker(challenge.secret_config), null, 2);
   error.value = null;
 }
 
@@ -88,6 +89,12 @@ async function handleSubmit(): Promise<void> {
     return;
   }
 
+  const cleanedSecret = stripPlaceholderMarker(secretCheck.parsed);
+  if (cleanedSecret.correct_answer === 'CHANGE_ME') {
+    error.value = 'Vui lòng thay đổi đáp án mẫu "CHANGE_ME" thành đáp án thật.';
+    return;
+  }
+
   const linkedObjectId = form.gameObjectId ? Number(form.gameObjectId) : null;
 
   saving.value = true;
@@ -99,7 +106,7 @@ async function handleSubmit(): Promise<void> {
       game_object_id: linkedObjectId,
       status: form.status,
       public_config: publicCheck.parsed,
-      secret_config: secretCheck.parsed,
+      secret_config: cleanedSecret,
     };
 
     if (editingId.value === null) {
@@ -239,6 +246,7 @@ async function handleDelete(challengeId: number): Promise<void> {
           <strong>#{{ ch.sort_order }} {{ ch.title }}</strong>
           <span class="type-pill">{{ vi.challengeEditor.types[ch.type] ?? ch.type }}</span>
           <StatusBadge :status="ch.status" />
+          <span v-if="isPlaceholderChallenge(ch)" class="placeholder-pill">Cần cập nhật đáp án</span>
         </div>
         <div v-if="isDraft" class="actions-row">
           <button v-if="idx > 0" type="button" class="btn-secondary" @click="handleMove(idx, -1)">↑</button>
@@ -337,6 +345,15 @@ async function handleDelete(challengeId: number): Promise<void> {
   border-radius: 4px;
   font-size: 0.75rem;
   font-family: monospace;
+}
+.placeholder-pill {
+  margin-left: 0.4rem;
+  padding: 0.15rem 0.45rem;
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 650;
 }
 .empty-state {
   color: #64748b;

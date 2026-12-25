@@ -117,4 +117,57 @@ describe('Phase 4.2: Game Management & Lifecycle', () => {
 
     expect(wrapper.text()).toContain('Not your game.');
   });
+
+  it('blocks calling publish API when a room has a placeholder challenge', async () => {
+    let publishCalled = false;
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname.replace('/api/v1', '');
+      if (path === '/games/7') {
+        return Response.json({ data: { id: 7, course_id: 10, title: 'Template Game', status: 'draft', version: 1 } });
+      }
+      if (path === '/games/7/rooms') {
+        return Response.json({
+          data: [{ id: 3, game_id: 7, name: 'Phòng Khởi Đầu', sort_order: 1 }],
+          meta: { current_page: 1, last_page: 1, per_page: 25, total: 1 },
+        });
+      }
+      if (path === '/rooms/3/challenges') {
+        return Response.json({
+          data: [
+            {
+              id: 99,
+              room_id: 3,
+              type: 'text_answer',
+              title: 'Câu hỏi mẫu',
+              secret_config: { correct_answer: 'CHANGE_ME', _template_placeholder: true },
+            },
+          ],
+          meta: { current_page: 1, last_page: 1, per_page: 25, total: 1 },
+        });
+      }
+      if (path === '/games/7/publish' && init?.method === 'POST') {
+        publishCalled = true;
+      }
+      return Response.json({}, { status: 404 });
+    });
+
+    const router = createAppRouter(true);
+    await router.push('/games/7');
+    await router.isReady();
+
+    const wrapper = mount(GameWorkspaceView, { global: { plugins: [router] } });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="incomplete-challenges-banner"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Phòng Khởi Đầu');
+    expect(wrapper.text()).toContain('Câu hỏi mẫu');
+
+    await wrapper.find('[data-testid="publish-game-btn"]').trigger('click');
+    await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
+    await flushPromises();
+
+    expect(publishCalled).toBe(false);
+    expect(wrapper.text()).toContain('Không thể xuất bản');
+    wrapper.unmount();
+  });
 });

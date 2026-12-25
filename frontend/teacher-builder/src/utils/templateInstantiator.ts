@@ -4,6 +4,7 @@ import { gamesApi } from '../api/games';
 import { objectsApi } from '../api/objects';
 import { roomsApi } from '../api/rooms';
 import { cloneTemplate, type GameTemplate, type TemplateChallengeSpec } from '../catalog/gameTemplates';
+import { withPlaceholderMarker } from './challengePlaceholder';
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed';
 
@@ -67,17 +68,19 @@ function buildRuntimeSecretPlaceholder(
 ): Record<string, unknown> {
   if (challenge.type === 'multiple_choice') {
     const options = Array.isArray(challenge.publicConfig.options) ? challenge.publicConfig.options : [];
-    return { correct_answer: typeof options[0] === 'string' ? options[0] : 'Phương án A' };
+    return withPlaceholderMarker({ correct_answer: typeof options[0] === 'string' ? options[0] : 'Phương án A' });
   }
   if (challenge.type === 'sequence_order') {
     const items = Array.isArray(challenge.publicConfig.items) ? challenge.publicConfig.items : ['Bước 1', 'Bước 2'];
-    return { correct_sequence: [...items] };
+    return withPlaceholderMarker({ correct_sequence: [...items] });
   }
   if (challenge.type === 'item_interaction') {
     const requiredId = challenge.requiredObjectKey ? objectIdByKey[challenge.requiredObjectKey] : undefined;
-    return requiredId ? { required_game_object_id: requiredId } : { required_item_key: 'key' };
+    return withPlaceholderMarker(
+      requiredId ? { required_game_object_id: requiredId } : { required_item_key: 'key' },
+    );
   }
-  return { correct_answer: 'CHANGE_ME' };
+  return withPlaceholderMarker({ correct_answer: 'CHANGE_ME' });
 }
 
 function setStepStatus(state: TemplateInstantiationState, key: string, status: StepStatus, error?: string): void {

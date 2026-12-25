@@ -14,6 +14,8 @@ import StructureRoomCard from '../components/StructureRoomCard.vue';
 import { requestMessage, routeId, useResourceRequest } from '../composables/useResourceRequest';
 import { vi } from '../i18n';
 import type { GameObject, Room } from '../types/api';
+import type { IncompleteChallengeInfo } from '../utils/challengePlaceholder';
+import { verifyGamePublishReadiness } from '../utils/publishGuard';
 
 type RoomPreview = { room: Room; objects: GameObject[]; error: null }
   | { room: Room; objects: null; error: string };
@@ -23,6 +25,7 @@ const gameId = computed(() => routeId(route.params.gameId));
 const showPublishConfirm = ref(false);
 const publishMessage = ref<string | null>(null);
 const publishError = ref<string | null>(null);
+const incompleteChallenges = ref<IncompleteChallengeInfo[]>([]);
 const expanded = reactive(new Set<number>());
 const ROOM_READ_CONCURRENCY = 4;
 
@@ -59,6 +62,7 @@ const { data, loading, loadError, accessLost, pending, canMutate, reload, mutate
     expanded.clear();
     showPublishConfirm.value = false;
     publishMessage.value = publishError.value = null;
+    incompleteChallenges.value = [];
   },
 });
 const game = computed(() => accessLost.value ? undefined : data.value?.game);
@@ -74,7 +78,15 @@ function setExpanded(roomId: number, open: boolean): void {
 function handlePublish(): void {
   if (!canMutate.value || !showPublishConfirm.value || game.value?.status !== 'draft') return;
   publishMessage.value = publishError.value = null;
-  void mutate('publish', ({ identity }) => gamesApi.publish(identity), ({ data: updated }, snapshot) => {
+  incompleteChallenges.value = [];
+  void mutate('publish', async ({ identity, data: snapshot }) => {
+    const check = await verifyGamePublishReadiness(identity, undefined, snapshot.previews.map((p) => p.room));
+    if (!check.allowed) {
+      incompleteChallenges.value = check.incomplete;
+      throw new ApiClientError(422, 'INCOMPLETE_CHALLENGES', check.message);
+    }
+    return gamesApi.publish(identity);
+  }, ({ data: updated }, snapshot) => {
     data.value = { ...snapshot, game: updated };
     showPublishConfirm.value = false;
     publishMessage.value = vi.gameWorkspace.publishedSuccess;
@@ -118,7 +130,15 @@ function handlePublish(): void {
       </header>
 
       <p v-if="publishMessage" role="status" class="success-banner">{{ publishMessage }}</p>
-      <p v-if="publishError" role="alert" class="error-banner">{{ publishError }}</p>
+      <div v-if="publishError" role="alert" class="error-banner">
+        <p>{{ publishError }}</p>
+        <ul v-if="incompleteChallenges.length">
+          <li v-for="item in incompleteChallenges" :key="item.challengeId">
+            <strong>{{ item.roomName }}</strong> — {{ item.challengeTitle }}
+            <RouterLink :to="`/games/${game.id}/rooms/${item.roomId}`" class="btn-link">Mở phòng →</RouterLink>
+          </li>
+        </ul>
+      </div>
       <p v-if="pending === 'publish'" role="status">{{ vi.gameWorkspace.publishing }}</p>
 
       <div class="preview-summary">

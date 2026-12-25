@@ -108,4 +108,45 @@ describe('Phase 4.4: ChallengeEditorPanel', () => {
     expect(wrapper.text()).toContain('Cấu hình đáp án bí mật: Cú pháp JSON không hợp lệ.');
     expect(fetchMock).toHaveBeenCalledTimes(1); // Only login call
   });
+
+  it('displays placeholder badge and strips marker when teacher saves real answer', async () => {
+    const placeholderChallenge = {
+      id: 55,
+      room_id: 3,
+      game_object_id: null,
+      type: 'multiple_choice' as const,
+      title: 'Mẫu trắc nghiệm',
+      description: null,
+      public_config: { prompt: 'Câu hỏi?', options: ['A', 'B'] },
+      secret_config: { correct_answer: 'A', _template_placeholder: true },
+      sort_order: 1,
+      status: 'active' as const,
+      created_at: null,
+      updated_at: null,
+    };
+
+    fetchMock.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      return Response.json({ data: { ...placeholderChallenge, ...body } });
+    });
+
+    const wrapper = mount(ChallengeEditorPanel, {
+      props: {
+        roomId: 3,
+        objects: [],
+        challenges: [placeholderChallenge],
+        isDraft: true,
+      },
+    });
+
+    expect(wrapper.text()).toContain('Cần cập nhật đáp án');
+    await wrapper.findAll('button').find((b) => b.text() === 'Chỉnh sửa')!.trigger('click');
+    await wrapper.find('textarea[aria-label="Cấu hình đáp án bí mật (JSON)"]').setValue('{"correct_answer":"B"}');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    const updated = wrapper.emitted('update:challenges')?.[0]?.[0] as Array<{ secret_config: Record<string, unknown> }>;
+    expect(updated[0]!.secret_config).toEqual({ correct_answer: 'B' });
+    expect(updated[0]!.secret_config._template_placeholder).toBeUndefined();
+  });
 });

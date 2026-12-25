@@ -107,6 +107,15 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
+            data: [],
+            meta: { current_page: 1, last_page: 1, per_page: 25, total: 0 },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
             data: {
               id: 7,
               course_id: 10,
@@ -159,6 +168,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
       if (path === '/games/7/rooms?page=2') return page([second], 2, 2, 2);
       if (path === '/rooms/3/objects?page=1') return page([makeObject(1, 3, 'Console')], 1, 2, 2);
       if (path === '/rooms/3/objects?page=2') return page([makeObject(2, 3, 'Later console')], 2, 2, 2);
+      if (path.endsWith('/challenges?page=1')) return page([], 1, 1, 0);
       if (path === '/rooms/8/objects?page=1') {
         return retrySucceeded
           ? page([makeObject(3, 8, 'Recovered terminal')], 1, 1, 1)
@@ -181,6 +191,7 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     expect(wrapper.find('a[href="/games/7/rooms/3"]').exists()).toBe(true);
     expect(wrapper.text()).toContain('Kiểm tra sẵn sàng tự động sẽ được bổ sung sau');
     expect(wrapper.text()).not.toContain('Ready to publish');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
     await wrapper.get('[data-testid="preview-publish-btn"]').trigger('click');
     await wrapper.get('[data-testid="dialog-confirm"]').trigger('click');
     await flushPromises();
@@ -195,7 +206,6 @@ describe('Phase 4.5: GamePreviewView & Publish', () => {
     await flushPromises();
     expect(wrapper.get('[aria-label="Tóm tắt cấu trúc"]').text()).toContain('Vật thể: 3');
     expect(wrapper.text()).toContain('Recovered terminal');
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
     wrapper.unmount();
   });
 });
