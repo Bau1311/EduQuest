@@ -5,6 +5,7 @@ import { gamesApi } from '../api/games';
 import { roomsApi } from '../api/rooms';
 import AppLayout from '../components/AppLayout.vue';
 import BreadcrumbNav from '../components/BreadcrumbNav.vue';
+import ChallengeAuthoringPanel from '../components/ChallengeAuthoringPanel.vue';
 import FormField from '../components/FormField.vue';
 import GameObjectEditorPanel from '../components/GameObjectEditorPanel.vue';
 import JsonConfigField from '../components/JsonConfigField.vue';
@@ -188,10 +189,7 @@ function handleSaveRoom(): void {
         </template>
       </GameObjectEditorPanel>
 
-      <section class="card">
-        <h2>Challenges</h2>
-        <p class="meta-text">Challenge authoring is unavailable pending a response that protects existing answers.</p>
-      </section>
+      <ChallengeAuthoringPanel />
     </template>
   </AppLayout>
 </template>

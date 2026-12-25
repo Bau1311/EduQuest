@@ -107,6 +107,10 @@ describe('Phase 4.3: Room & GameObject Editor', () => {
     const wrapper = mount(RoomEditorView, { global: { plugins: [router] } });
     await flushPromises();
     expect(wrapper.text()).toContain('Challenge authoring is unavailable');
+    const challengePanel = wrapper.get('.challenge-card');
+    expect(challengePanel.text()).toContain('CR-01 pending');
+    expect(challengePanel.find('fieldset[disabled] select').exists()).toBe(true);
+    expect(challengePanel.find('button[type="submit"]').exists()).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/challenges'))).toBe(false);
     await wrapper.get('#room-objects .navigator-add').trigger('click');
 
