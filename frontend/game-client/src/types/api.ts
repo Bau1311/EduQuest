@@ -42,9 +42,26 @@ export interface LoginResponseData {
   user: AuthUser;
 }
 
+export interface PaginationMeta {
+  current_page: number;
+  last_page: number;
+  per_page?: number;
+  total?: number;
+}
+
 export interface ApiResponse<T> {
   data: T;
-  meta?: Record<string, unknown>;
+  meta?: PaginationMeta | Record<string, unknown>;
+}
+
+export interface ApiPaginatedResponse<T> {
+  data: T[];
+  meta?: PaginationMeta;
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export interface ApiErrorBody {

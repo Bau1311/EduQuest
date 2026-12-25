@@ -20,7 +20,10 @@ if (challengeOverlayEl) {
 
 if (launcherEl) {
   launcher = new GameLauncherOverlay(launcherEl, (gameId) => {
-    phaserRuntime.start('game-root', gameId);
+    phaserRuntime.start('game-root', gameId, () => {
+      phaserRuntime.destroy();
+      void launcher?.show();
+    });
   });
 }
 

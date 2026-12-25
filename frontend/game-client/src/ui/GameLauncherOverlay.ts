@@ -1,4 +1,4 @@
-import { ApiClientError } from '../api/client';
+import { ApiClientError, isAbortError } from '../api/client';
 import { authState } from '../auth/authState';
 import { gameDataService } from '../services/gameDataService';
 import type { GameSummary } from '../types/api';
@@ -6,6 +6,8 @@ import type { GameSummary } from '../types/api';
 export class GameLauncherOverlay {
   private readonly container: HTMLElement;
   private readonly onSelectGame: (gameId: number) => void;
+  private activeController: AbortController | null = null;
+  private requestSeq = 0;
 
   constructor(container: HTMLElement, onSelectGame: (gameId: number) => void) {
     this.container = container;
@@ -13,13 +15,26 @@ export class GameLauncherOverlay {
   }
 
   async show(): Promise<void> {
+    this.cancelPendingRequest();
+    const seq = ++this.requestSeq;
+    const controller = new AbortController();
+    this.activeController = controller;
+
     this.container.style.display = 'block';
     this.renderStatus('Loading available escape-room games...');
 
     try {
-      const games = await gameDataService.listAvailableGames();
+      const games = await gameDataService.listAvailableGames({ signal: controller.signal });
+      if (seq !== this.requestSeq || controller.signal.aborted) {
+        return;
+      }
+      this.activeController = null;
       this.renderGames(games);
     } catch (err) {
+      if (seq !== this.requestSeq || controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      this.activeController = null;
       const message =
         err instanceof ApiClientError ? err.message : 'Unable to load available games.';
       this.renderStatus(message, true);
@@ -27,8 +42,17 @@ export class GameLauncherOverlay {
   }
 
   hide(): void {
+    this.requestSeq += 1;
+    this.cancelPendingRequest();
     this.container.style.display = 'none';
     this.container.innerHTML = '';
+  }
+
+  private cancelPendingRequest(): void {
+    if (this.activeController) {
+      this.activeController.abort();
+      this.activeController = null;
+    }
   }
 
   private renderStatus(message: string, isError = false): void {
